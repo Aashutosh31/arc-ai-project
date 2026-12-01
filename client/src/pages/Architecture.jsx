@@ -210,10 +210,6 @@ const Architecture = () => (
           <CardTitle>Gemini</CardTitle>
           <CardText>Used for deeper reasoning, multimodal input from the live vision pipeline, multi-step planning, and embedding generation for memory.</CardText>
         </Card>
-        <Card>
-          <CardTitle>Pixtral</CardTitle>
-          <CardText>Handles vision specifically: webcam frames captured the moment a user speaks are routed here alongside speech-to-text.</CardText>
-        </Card>
       </CardGrid>
     </Section>
 

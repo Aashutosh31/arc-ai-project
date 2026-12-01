@@ -62,7 +62,7 @@ const FEATURES = [
   },
   {
     title: 'Live vision & multimodal',
-    text: 'A real-time webcam frame is captured the moment a user speaks and routed to the Pixtral vision model alongside speech-to-text, with guardrails to prevent silent attachment loss mid-stream.',
+    text: 'A real-time webcam frame is captured the moment a user speaks and routed to Gemini, ARC-AI’s multimodal-capable provider, alongside speech-to-text — with guardrails to prevent silent attachment loss mid-stream.',
     to: '/architecture',
     label: 'How routing works',
   },
@@ -117,7 +117,7 @@ const Features = () => (
         one execution and streaming layer instead of bolted-on integrations.
       </SectionText>
       <TechRow>
-        <TechChip>React 18</TechChip>
+        <TechChip>React 19</TechChip>
         <TechChip>Vite</TechChip>
         <TechChip>Tailwind CSS</TechChip>
         <TechChip>Node.js</TechChip>
@@ -128,7 +128,7 @@ const Features = () => (
         <TechChip>Pinecone</TechChip>
         <TechChip>Gemini</TechChip>
         <TechChip>Groq</TechChip>
-        <TechChip>Pixtral</TechChip>
+        <TechChip>QuickJS</TechChip>
       </TechRow>
     </Section>
   </SeoPageLayout>

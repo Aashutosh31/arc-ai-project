@@ -33,14 +33,20 @@
 
 ## 🚀 Overview
 
-**ARC-AI (Autonomous Real-time Conversational AI)** is a full-stack, multi-provider AI assistant that behaves like a persistent, conversational workspace. It combines:
+**ARC·AI (Autonomous Real-time Conversational AI)** is a persistent, workspace-scoped AI assistant — one place where conversational voice, live vision, long-term memory, and real autonomous action run on the same runtime. It is built for work that outlives a single prompt: a workspace keeps its own conversations, memories, and executions, and the assistant can see what you show it, remember what matters, and act on your behalf.
 
-- **Advanced Voice Mode** — a conversational, half-duplex voice interaction model with interruption (barge-in) and live vision.
-- **Capability-aware LLM routing** across **Groq** and **Gemini** with automatic fallback.
-- **22 autonomous tools** (web research, memory, calendar/email/reminders, media, UI actuation, code sandboxing, and more) executed through a provider-independent tool registry.
-- **Realtime streaming** over Socket.IO with zero artificial delay by default and non-blocking persistence.
-- **Workspace-scoped memory** — semantic (Pinecone) plus structured (MongoDB) retrieval.
-- **ECMAScript (QuickJS/WASM) sandboxing** for LLM-triggered code execution.
+A conventional chatbot is a stateless request/response loop — you ask, it answers, and the context resets. ARC-AI runs the full loop inside an isolated workspace instead: **perceive (voice/vision) → route by capability → execute tools → retrieve workspace memory → stream the reply**, with every step authenticated to the same actor and scoped to the same workspace.
+
+### Core capabilities
+
+- **Conversational voice with barge-in** — a half-duplex turn-based voice model with interruption, streaming speech-to-text, and streaming text-to-speech.
+- **Live vision & multimodal routing** — the current webcam frame is captured at utterance time and routed only to a multimodal-capable provider.
+- **Workspace-scoped memory** — semantic (Pinecone) plus structured (MongoDB) retrieval, isolated per workspace and never shared across workspaces.
+- **22 autonomous tools** — web research, calendar/email/reminders, media, UI actuation, and ECMAScript (QuickJS/WASM) code sandboxing through a provider-independent registry.
+- **Multi-provider AI orchestration** — capability-based routing across **Groq** and **Gemini** with automatic fallback, never silently degrading a multimodal request to a text-only model.
+- **Realtime streaming** — Socket.IO chunk delivery with zero artificial delay by default and persistence that never blocks the stream.
+
+**Try it:** [live application](https://arc-ai-project.vercel.app/) · **Source:** [GitHub](https://github.com/Aashutosh31/arc-ai-project) · **Deep dives:** [`docs/`](docs/)
 
 ### 🎥 Main Showcase Demo
 

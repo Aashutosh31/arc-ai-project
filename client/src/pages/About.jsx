@@ -175,14 +175,14 @@ const LicenseNote = styled.div`
 const About = () => (
   <SeoPageLayout
     title="About ARC-AI | Real-Time AI Assistant with Memory and Automation"
-    description="What ARC-AI is, how it evolved from v0.11 to v0.13, and who built it: a real-time assistant combining memory, web research, automation, and tool-driven execution."
+    description="What ARC-AI is, how it evolved through the v0.11–v0.13 beta cycle to the v1.0.0 stable release, and who built it: a real-time assistant combining memory, web research, automation, and tool-driven execution."
     eyebrow="About ARC-AI"
     heroTitle="A practical AI assistant built to take action"
     heroLead="ARC-AI is a real-time assistant for memory, research, automation, and tool-driven work — a MERN-stack agent built to feel like a useful product, not a generic chat window."
     stats={[
       { value: 'Product-first', label: 'Built to be understandable to users, teams, and search engines alike.' },
       { value: 'Tool-driven', label: 'Combines model reasoning with live actions and system integrations.' },
-      { value: 'Actively evolving', label: 'Three major releases (v0.11 → v0.13) in the current beta cycle.' },
+      { value: 'Actively evolving', label: 'v1.0.0 is the latest stable release, following the v0.11 → v0.13 beta cycle.' },
     ]}
     ctaTitle="Browse the full feature set"
     ctaText="See how ARC-AI is organized into memory, research, automation, and architecture — or jump straight to the live demo."
@@ -238,7 +238,7 @@ const About = () => (
         <TechChip>Pinecone</TechChip>
         <TechChip>Gemini</TechChip>
         <TechChip>Groq</TechChip>
-        <TechChip>Pixtral</TechChip>
+        <TechChip>QuickJS</TechChip>
         <TechChip>Google Apps Script</TechChip>
       </TechRow>
     </Section>
