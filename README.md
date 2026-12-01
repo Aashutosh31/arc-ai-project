@@ -116,33 +116,19 @@ ARC-AI is powered by a capability-aware **`LLMRouter`** (`server/lib/llm/LLMRout
 | **Groq** (primary) | ✅ | ✅ | ✅ | ❌ `openai/gpt-oss-120b` is text-only via the OpenAI-compatible endpoint |
 | **Gemini** | ✅ | ✅ | ✅ | ✅ |
 
-- **Current primary provider:** `groq`
-- **Current primary model:** `openai/gpt-oss-120b`
-- **Default routing (`LLM_PRIMARY_PROVIDER=auto`):**
+- **Current primary provider:** Groq
+- **Current primary model:** GPT-OSS 120B
+- **Default routing (auto):**
   - reasoning / tool orchestration / long context → **Groq** (else Gemini)
   - **multimodal / any image attachment → Gemini** (Gemini stays important because Groq GPT-OSS 120B is text-only)
   - lightweight / memory compression → **Groq** (else Gemini)
   - default → **Groq** (else Gemini)
 - **Fallback** is capability-aware: providers that cannot handle a request (e.g. Groq on an image request) are excluded from the cascade, both up-front and mid-stream.
-- Provider selection is **configuration-driven**: set `LLM_PRIMARY_PROVIDER` to pin the primary, or `LLM_FORCE_PROVIDER` to force a single provider.
+- Provider selection is **configuration-driven**: the primary provider can be pinned, or a single provider forced, and per-provider models can be overridden.
 
-### Model configuration (environment variables that exist today)
+### Model configuration
 
-```env
-GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=openai/gpt-oss-120b
-
-LLM_PRIMARY_PROVIDER=auto      # auto | groq | gemini
-LLM_FALLBACK_PROVIDER=         # read by the router; fallback currently derives from availability + capability filtering
-LLM_FORCE_PROVIDER=            # optional hard override
-LLM_STREAM_CHUNK_DELAY_MS=0    # 0 = no artificial streaming delay
-
-GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-2.5-flash
-GEMINI_REASONING_MODEL=gemini-2.5-flash
-GEMINI_VISION_MODEL=gemini-2.5-flash
-
-```
+Provider choice, model defaults, fallback pinning, and the optional streaming-delay knob are read from the environment at startup. Exact variable names, defaults, and accepted values are documented in [`.env.example`](.env.example).
 
 <img src="https://capsule-render.vercel.app/api?type=rect&color=0:00fff5,50:b026ff,100:ff2ee6&height=3" width="100%"/>
 
@@ -195,9 +181,9 @@ idle → listening → processing → speaking → listening → …
 
 ## 🔊 Text-to-Speech (TTS)
 
-- **Streaming server TTS (primary)** — one continuous synthesis session per assistant reply. LLM deltas are chunked into semantic sentences (~480 chars, compassionate to prosody) and streamed as binary PCM16-LE mono 24 kHz over the authenticated Socket.IO connection (`voice:tts:start/audio/end/error/cancel`) with an `AudioWorklet` ring-buffer playback engine (`VoiceAudioEngine`). Default provider **Sarvam `bulbul:v3`** (`SARVAM_API_KEY`), with server Gemini speech (`TTS_PROVIDER=gemini`) as fallback.
+- **Streaming server TTS (primary)** — one continuous synthesis session per assistant reply. LLM deltas are chunked into semantic sentences (~480 chars, compassionate to prosody) and streamed as binary PCM16-LE mono 24 kHz over the authenticated Socket.IO connection (`voice:tts:start/audio/end/error/cancel`) with an `AudioWorklet` ring-buffer playback engine (`VoiceAudioEngine`). Default provider **Sarvam `bulbul:v3`**, with server Gemini speech as the configured fallback.
 - **Fallback path — browser speech synthesis** (`speechSynthesis`): sentence-based queued playback via `useTextToSpeech` (clean text, split on sentence/clause boundaries, natural-voice preference, Firefox resume guard). Used only when no server provider key is configured.
-- Server TTS config: `TTS_PROVIDER=sarvam|browser|gemini`, `SARVAM_TTS_MODEL=bulbul:v3`, `SARVAM_TTS_SPEAKER=shubh`, `SARVAM_TTS_LANGUAGE=en-IN` (or `TTS_MODEL`/`TTS_VOICE` for Gemini).
+- Server TTS is configuration-driven (provider, model, speaker, language); the exact variables and defaults live in [`.env.example`](.env.example).
 - A per-response `ai:tts:mode` event tells the client which path to use, so browser and server voice never double-play.
 - **Interruption/flush (barge-in):** stopping generation flushes the audio queue and cancels the server session; a final `ai:tts:audio:stop` event clears pending audio.
 - **Browser limitations:** autoplay policies require a user gesture before audio starts.
@@ -209,7 +195,7 @@ idle → listening → processing → speaking → listening → …
 ## ⚡ Streaming
 
 - Providers stream tokens; `StreamingRuntime` relays chunks to the client over **Socket.IO** (`ai:tts:response:chunk`).
-- **Zero artificial delay by default** — `LLM_STREAM_CHUNK_DELAY_MS` defaults to `0`. Set it (e.g. `20`) only to simulate a typing effect.
+- **Zero artificial delay by default** — no artificial per-chunk delay unless an operator explicitly configures one to simulate a typing effect.
 - **Persistence is decoupled from per-chunk delivery** — background callbacks (DB writes, vector upserts) never gate socket delivery and can never break it.
 - **Interruption/finalization** — every stream ends with an `isFinal` terminal event; `ai:stream:stop` aborts in-flight generation and cleanup is idempotent (the UI can never get "stuck streaming").
 - Latency-sensitive behavior is covered by a regression test (`server/tests/streamingRuntime.test.js`). Specific production latency numbers are not claimed here.
@@ -242,6 +228,33 @@ No secrets or implementation details are exposed here — the system simply deco
 
 <img src="https://capsule-render.vercel.app/api?type=rect&color=0:00fff5,50:b026ff,100:ff2ee6&height=3" width="100%"/>
 
+## 🔐 Security & Abuse Controls
+
+This section documents controls that exist in the code today — it is not a hardening wishlist.
+
+| Control | Implementation |
+| --- | --- |
+| **Guest capability gating** | Guest actors are hard-denied by default for external, consequential, and heavy capabilities: web search, scraping, deep research, email, WhatsApp, meeting scheduling, code execution, and long-term memory writes. The policy is server-authoritative and seeded even on an unconfigured deployment. |
+| **Approval workflow** | Consequential capabilities require a server-authoritative approval bound to the initiating actor and socket. Approvals are single-use, TTL-bounded, and re-validated immediately before execution, failing closed if authority was revoked. |
+| **Workspace isolation** | Conversations, memories, and executions are actor- and workspace-scoped; vector memory uses a per-workspace namespace. |
+| **Identity boundary** | Every auth method resolves to one canonical actor for both REST and Socket.IO; guests never own workspaces or persist long-term memory. |
+| **Usage accounting** | Per-actor credit balances cap AI requests, tool calls, and server-side transcription independently of provider billing. |
+| **Browser & transport hardening** | The production frontend sends CSP, HSTS, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, and COOP headers (`client/vercel.json`); the API enforces an explicit CORS allowlist and bounded JSON bodies. |
+| **Secrets handling** | No live credentials are stored in this repository; the OAuth token-encryption key is required at startup (fail-fast); the tracked template contains placeholders only. |
+| **Supply chain & leak detection** | CI blocks on critical dependency advisories for both packages, reports high-severity advisories, and runs a TruffleHog secret scan on every push and pull request. |
+
+**Known limits — read before promoting a public instance:**
+
+- Guest session creation is **not** per-IP rate-limited in the application. Front a public deployment with an edge/WAF rate limit before inviting broad traffic.
+- `scrapeWebsite` and `deepResearchSwarm` fetch user-requested URLs without private-IP or egress filtering. Restrict outbound network egress at the infrastructure layer.
+- `executeCode` enforces a 1.2 s interrupt and a code-size cap, but not a hard memory cap.
+- Consequential integrations act through operator-owned identities (email, WhatsApp). Run public deployments on dedicated accounts with spend and volume caps.
+- Automated browser/voice QA is not part of CI; treat voice and microphone flows as manually verified.
+
+Responsible disclosure: see [`SECURITY.md`](SECURITY.md).
+
+<img src="https://capsule-render.vercel.app/api?type=rect&color=0:00fff5,50:b026ff,100:ff2ee6&height=3" width="100%"/>
+
 ## 🖥️ Browser Automation
 
 - **WhatsApp automation** uses `puppeteer-core` + a system-installed Chromium (configurable via `CHROMIUM_PATH`, `CHROME_BIN`, `PUPPETEER_EXECUTABLE_PATH`). Headless browsers are idle-reaped after inactivity to preserve memory.
@@ -271,71 +284,22 @@ No secrets or implementation details are exposed here — the system simply deco
 
 <img src="https://capsule-render.vercel.app/api?type=rect&color=0:00fff5,50:b026ff,100:ff2ee6&height=3" width="100%"/>
 
-## 📦 Environment Variables
+## 📦 Configuration
 
-The authoritative template is `.env.example` (root and `server/` are kept in sync). Core variables:
+Configuration is documented in one authoritative place: [`.env.example`](.env.example) (the root and `server/` copies are kept in sync). Copy it, replace every placeholder with your own value, and never commit the resulting `.env` files.
 
-```env
-# Server
-PORT=5000
-FRONTEND_URL=http://localhost:5173
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_jwt_secret_key_minimum_32_characters
+| Group | What it covers | Required |
+| --- | --- | --- |
+| Runtime | server port, allowed frontend origin, database connection, JWT signing secret | Yes |
+| LLM providers | at least one provider key, plus optional primary/fallback pinning and model overrides | One key |
+| Provider identities | Google OAuth client credentials and the key used to encrypt stored provider tokens | Yes |
+| Memory | vector-store credentials and index name | For RAG memory |
+| Voice (optional) | speech-to-text / text-to-speech provider selection, keys, voices, and languages | No |
+| Integrations (optional) | email webhook, messaging session persistence, browser binary overrides | No |
 
-# LLM providers
-GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=openai/gpt-oss-120b
-GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-2.5-flash
+The frontend build reads its API and app URLs from the client environment template.
 
-# Optional LLM Router & streaming
-# LLM_PRIMARY_PROVIDER=auto   # auto | groq | gemini
-# LLM_FALLBACK_PROVIDER=
-# LLM_FORCE_PROVIDER=
-# LLM_STREAM_CHUNK_DELAY_MS=0
-
-# Optional server TTS (Sarvam primary, Gemini fallback)
-# TTS_PROVIDER=sarvam        # sarvam (default with key) | browser | gemini
-SARVAM_API_KEY=your_sarvam_api_key
-# SARVAM_TTS_MODEL=bulbul:v3
-# SARVAM_TTS_SPEAKER=shubh
-# SARVAM_TTS_LANGUAGE=en-IN
-# GEMINI_TTS_MODEL=gemini-2.5-flash-preview-tts
-# TTS_VOICE=Kore
-
-# Optional server STT (Sarvam primary, Gemini fallback, mock for tests/harness)
-# STT_PROVIDER=sarvam        # sarvam (default with key) | gemini | mock
-# SARVAM_STT_MODEL=saaras:v3-realtime
-# SARVAM_STT_LANGUAGE=auto
-# SARVAM_STT_SILENCE_MS=700
-# SARVAM_STT_MIN_SPEECH_MS=250
-
-# Memory / integrations
-PINECONE_API_KEY=your_pinecone_api_key
-PINECONE_INDEX=arc-brain
-GOOGLE_EMAIL_WEBHOOK=your_google_apps_script_webhook_url
-GOOGLE_CLIENT_ID=your_google_client_id.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=your_google_client_secret
-GOOGLE_REDIRECT_URI=http://localhost:5000/api/google/callback
-GOOGLE_TOKEN_ENCRYPTION_KEY=your_secure_32_byte_token_encryption_key
-
-# Optional Puppeteer / Chromium paths
-# CHROMIUM_PATH=
-# CHROME_BIN=
-# PUPPETEER_EXECUTABLE_PATH=
-
-# Optional WhatsApp
-# WHATSAPP_IDLE_TIMEOUT_MS=300000
-```
-
-Frontend (client `.env`):
-
-```env
-VITE_API_URL=http://localhost:5000
-VITE_APP_URL=http://localhost:5173
-```
-
-> `GOOGLE_TOKEN_ENCRYPTION_KEY` is **mandatory** — the server fails-fast at startup if it is missing.
+The token-encryption key is **mandatory**: the server fails fast at startup if it is missing. Every value in the template is a placeholder — this repository never stores live credentials.
 
 <img src="https://capsule-render.vercel.app/api?type=rect&color=0:00fff5,50:b026ff,100:ff2ee6&height=3" width="100%"/>
 
@@ -344,10 +308,10 @@ VITE_APP_URL=http://localhost:5173
 ### Prerequisites
 
 - Node.js (LTS)
-- MongoDB Atlas Cluster (`MONGO_URI`)
+- A MongoDB cluster and its connection string
 - A Groq and/or Gemini API key (at least one is required)
-- Pinecone API key (for RAG memory)
-- Google OAuth credentials + `GOOGLE_TOKEN_ENCRYPTION_KEY` (required)
+- Vector-store credentials for RAG memory (optional if you skip memory features)
+- Google OAuth credentials and the mandatory token-encryption key
 
 ### 1. Clone the Repository
 
@@ -364,7 +328,7 @@ npm install
 cp .env.example .env
 ```
 
-Fill in `.env` — in particular `MONGO_URI`, `JWT_SECRET`, at least one LLM provider key, and the **mandatory** `GOOGLE_TOKEN_ENCRYPTION_KEY` (32+ hex chars). The server fails-fast on startup if the encryption key is missing.
+Fill in `.env` using the comments in the template: at minimum the database connection string, a JWT signing secret, one LLM provider key, and the **mandatory** token-encryption key (generate a long random value). The server fails-fast on startup if the encryption key is missing.
 
 Start the development server:
 
@@ -419,22 +383,22 @@ node scripts/testVoiceMachine.js         # Advanced Voice state-machine regressi
 | --- | --- |
 | **Unit tests** | Provider contract/routing/fallback, streaming runtime, TTS pure logic, voice state machine |
 | **Mock tests** | Groq provider request/response lifecycle against a mocked OpenAI client (no network) |
-| **Live API tests** | Real Groq calls (skipped without `GROQ_API_KEY`), router fallback to Gemini |
+| **Live API tests** | Real Groq calls (skipped unless a provider key is configured), router fallback to Gemini |
 | **Manual browser QA** | Voice recognition/TTS/microphone flows are **not** automated — no live-browser testing has been performed in CI |
 
-CI (`.github/workflows/ci.yml`) runs client lint + build and a server syntax check.
+CI (`.github/workflows/ci.yml`) runs lint/typecheck, the client build, client and server test suites, a blocking critical-severity dependency audit with high-severity advisories reported, and a TruffleHog secret scan on every push and pull request.
 
 <img src="https://capsule-render.vercel.app/api?type=rect&color=0:00fff5,50:b026ff,100:ff2ee6&height=3" width="100%"/>
 
 ## 🆘 Troubleshooting
 
-- **Provider key not configured** — set at least `GROQ_API_KEY` or `GEMINI_API_KEY`. The router error names the missing variable pattern (`GROQ_API_KEY or GEMINI_API_KEY`).
+- **Provider key not configured** — configure at least one LLM provider key. The router error names the key pattern it expects.
 - **Provider quota / rate limit** — the router classifies 429/quota errors as transient and retries the fallback provider automatically. Raised quotas on the provider account resolve it.
 - **Unsupported multimodal provider** — image requests must land on Gemini; text-only providers are excluded from the fallback cascade and a clear "no multimodal-capable provider" error is returned.
 - **Browser microphone permission** — ARC-AI requests `getUserMedia` with echo cancellation/noise suppression; a `NotAllowedError` means permission was denied in the browser/OS. Re-enable from site settings.
 - **Browser SpeechRecognition unavailable** — the client falls back to `MediaRecorder` + server transcription (`POST /api/voice/transcribe`).
-- **Server STT unavailable** — transcription requires `SARVAM_API_KEY` (primary) or `GEMINI_API_KEY` (fallback); if unconfigured, typing still works and browsers with native recognition are unaffected.
-- **Server TTS unavailable** — streaming TTS requires `SARVAM_API_KEY` (or `GEMINI_API_KEY` for the Gemini path); the client falls back to browser `speechSynthesis` while it remains unconfigured.
+- **Server STT unavailable** — transcription requires a configured server speech key (primary or fallback); if unconfigured, typing still works and browsers with native recognition are unaffected.
+- **Server TTS unavailable** — streaming TTS requires a configured server speech key; the client falls back to browser `speechSynthesis` while it remains unconfigured.
 - **TTS autoplay restrictions** — browsers block audio without a prior user gesture; interact with the app once (click/tap) before relying on voice replies.
 - **Stale guest-session recovery** — the frontend validates cached guest tokens on load; on rejection it clears the stale session and mints a fresh one automatically.
 - **Conversation/workspace mismatch** — conversations are actor- and workspace-scoped. Cross-actor access 404s; if a conversation seems to "disappear," confirm the correct workspace is active.
@@ -454,7 +418,7 @@ Recent work refocused the runtime around identity correctness, conversational vo
 - **Malformed Unicode sanitization** — lone surrogates are normalized before hitting provider request bodies.
 - **Generation terminal-state fixes** — streams and abort paths always settle (idempotent `isFinal`/cleanup), so the UI can't get stuck.
 - **Groq provider integration** — added Groq as the primary text/tools provider with streaming, tool calling, and tool-call delta assembly.
-- **Response streaming latency optimization** — removed the default per-chunk artificial delay (`LLM_STREAM_CHUNK_DELAY_MS=0`).
+- **Response streaming latency optimization** — removed the default per-chunk artificial delay (no artificial delay by default).
 - **Non-blocking persistence** — database/vector writes never gate socket delivery.
 - **Advanced Voice half-duplex state machine** — explicit conversational turn state machine with barge-in, silence detection, and stale-callback protection.
 
