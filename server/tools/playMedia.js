@@ -1,5 +1,10 @@
 const ytSearch = require('yt-search');
 
+// YouTube serves a very large (and sometimes broken) response to the
+// library's default Googlebot user-agent. A normal browser UA gets the same
+// public search page without the header overflow that broke media playback.
+const SEARCH_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+
 module.exports = {
     // 1. Provider function-calling schema (Groq/Gemini compatible)
     schema: {
@@ -22,12 +27,24 @@ module.exports = {
     
     // 2. Execution Logic
     execute: async (args) => {
-        console.log(`[Tool: playMedia] Searching YouTube for: ${args.searchQuery}`);
+        const query = String(args?.searchQuery || args?.query || '').trim();
+        if (!query) {
+            return { success: false, error: "Tell me what song, artist, or video to play." };
+        }
+
+        console.log(`[Tool: playMedia] Searching YouTube for: ${query}`);
         
         try {
-            // Search YouTube without an API key!
-            const result = await ytSearch(args.searchQuery);
-            const videos = result.videos.slice(0, 1); // Get the top result
+            // Search YouTube without an API key! The explicit browser UA is
+            // required: the package default (Googlebot) can return headers
+            // larger than Node's client limit ("Header overflow").
+            const result = await ytSearch({
+                query,
+                userAgent: SEARCH_USER_AGENT,
+                hl: 'en',
+                gl: 'US'
+            });
+            const videos = Array.isArray(result?.videos) ? result.videos.slice(0, 1) : [];
             
             if (videos.length > 0) {
                 const video = videos[0];
@@ -46,11 +63,14 @@ module.exports = {
                     }
                 };
             } else {
-                return { success: false, message: "I couldn't find any videos matching that request." };
+                return { success: false, error: "I couldn't find any videos matching that request." };
             }
         } catch (error) {
-            console.error(`[Tool: playMedia] Error:`, error);
-            return { success: false, error: "Failed to search for the media." };
+            console.error(`[Tool: playMedia] Error:`, error?.stack || error?.message || error);
+            return {
+                success: false,
+                error: "I couldn't search YouTube right now. Please try that request again in a moment."
+            };
         }
     }
 };
