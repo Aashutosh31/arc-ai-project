@@ -41,6 +41,15 @@ export const listJobs = (workspaceId) =>
 export const createJob = (payload) =>
   request('/', { method: 'POST', body: JSON.stringify(payload) });
 
+export const draftJob = (payload) =>
+  request('/draft', { method: 'POST', body: JSON.stringify(payload) });
+
+export const updateJob = (jobId, payload) =>
+  request(`/${encodeURIComponent(jobId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+
 export const getJob = (jobId, workspaceId) =>
   request(`/${encodeURIComponent(jobId)}${workspaceQuery(workspaceId)}`);
 
@@ -80,6 +89,8 @@ export const markNotificationsRead = (workspaceId) =>
 export default {
   listJobs,
   createJob,
+  draftJob,
+  updateJob,
   getJob,
   pauseJob,
   resumeJob,

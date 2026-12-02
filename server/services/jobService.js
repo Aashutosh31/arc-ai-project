@@ -10,6 +10,7 @@ const TaskPlanner = require('./TaskPlanner');
 const { normalizeTrigger, computeNextRun, describeTrigger } = require('../lib/jobs/schedule');
 const { evaluateJobScope, AUTONOMY_SCOPES } = require('../lib/jobs/policy');
 const { resolveCapability } = require('../lib/capabilities/executionEnvelope');
+const { GUEST_PREFIX } = require('../lib/actor');
 const notifier = require('../lib/jobs/notifier');
 
 const MAX_STEPS = 20;
@@ -22,6 +23,10 @@ const MAX_EVIDENCE = 8;
 const AUTO_PAUSE_FAILURES = 3;
 const LEASE_MS = 5 * 60 * 1000;
 const ORPHAN_MS = 15 * 60 * 1000;
+// A job must not be able to create more jobs when it runs. Reversible or not,
+// nested scheduling would make the ownership/lifecycle graph recursive and
+// bypass the human review that paused drafts exist for.
+const FORBIDDEN_PLAN_STEPS = new Set(['scheduleJob']);
 
 const fail = (code, message, extra = {}) => {
   const error = new Error(message);
@@ -52,6 +57,8 @@ const sameWorkspace = (docWorkspaceId, expected) => {
   return actual === expected;
 };
 
+const normalizeActionType = (value) => (value === 'reminder' ? 'reminder' : 'plan');
+
 const normalizeSteps = (steps) => {
   if (!Array.isArray(steps) || steps.length === 0) {
     throw fail('NO_STEPS', 'A job needs at least one plan step.');
@@ -80,7 +87,8 @@ const normalizeSteps = (steps) => {
 
 const serializeJob = (job) => {
   const trigger = job.trigger || {};
-  const steps = Array.isArray(job.action && job.action.steps) ? job.action.steps : [];
+  const action = job.action || {};
+  const steps = Array.isArray(action.steps) ? action.steps : [];
   return {
     jobId: String(job._id || job.id || ''),
     id: String(job._id || job.id || ''),
@@ -97,11 +105,12 @@ const serializeJob = (job) => {
       description: describeTrigger(trigger)
     },
     action: {
-      type: (job.action && job.action.type) || 'plan',
-      prompt: (job.action && job.action.prompt) || '',
+      type: action.type || 'plan',
+      prompt: action.prompt || '',
+      reminderText: action.reminderText || '',
       stepCount: steps.length,
-      sourceExecutionId: job.action && job.action.sourceExecutionId
-        ? String(job.action.sourceExecutionId)
+      sourceExecutionId: action.sourceExecutionId
+        ? String(action.sourceExecutionId)
         : null,
       steps: steps.map((step) => ({ tool: step.tool }))
     },
@@ -223,7 +232,7 @@ class JobService {
     this.activeControllers = new Map();
   }
 
-  async createJob({
+  async _prepareJob({
     userId,
     workspaceId = null,
     title,
@@ -232,16 +241,57 @@ class JobService {
     steps,
     sourceExecutionId = null,
     riskCeiling = 'reversible',
-    notifyOn = {}
+    notifyOn = {},
+    actionType = 'plan',
+    reminderText = '',
+    enforceLimit = true
   } = {}) {
     if (!userId) throw fail('UNAUTHORIZED', 'A signed-in account is required.');
+    if (String(userId).startsWith(GUEST_PREFIX)) {
+      throw fail('GUEST_NOT_ALLOWED', 'Scheduled jobs require a signed-in account.');
+    }
 
     const scopedWorkspaceId = normalizeWorkspaceId(workspaceId);
+    const actionKind = normalizeActionType(actionType);
+    const notifyPrefs = notifyOn && typeof notifyOn === 'object' ? notifyOn : {};
+    const normalizedTrigger = normalizeTrigger(trigger, { now: new Date() });
+    if (!normalizedTrigger.ok) {
+      throw fail(normalizedTrigger.code, normalizedTrigger.error);
+    }
+    const nextRunAt = computeNextRun(normalizedTrigger.trigger, new Date());
+    if (!nextRunAt) {
+      throw fail('NO_FUTURE_RUN', 'This trigger has no future occurrence.');
+    }
+
+    if (actionKind === 'reminder') {
+      const text = truncate(String(reminderText || prompt || title || '').trim(), 2000);
+      if (!text) throw fail('NO_REMINDER_TEXT', 'A reminder needs a message.');
+      return {
+        userId,
+        workspaceId: scopedWorkspaceId,
+        title: truncate(String(title || text).trim(), 140) || 'Reminder',
+        prompt: text,
+        trigger: normalizedTrigger.trigger,
+        nextRunAt,
+        riskCeiling: 'reversible',
+        action: {
+          type: 'reminder',
+          prompt: text,
+          reminderText: text,
+          steps: [],
+          sourceExecutionId: null
+        },
+        notifyOn: {
+          success: notifyPrefs.success !== false,
+          failure: notifyPrefs.failure !== false
+        }
+      };
+    }
+
     let resolvedSteps;
     let sourceTitle = '';
     let resolvedPrompt = prompt;
     let sourceId = null;
-    const notifyPrefs = notifyOn && typeof notifyOn === 'object' ? notifyOn : {};
 
     if (sourceExecutionId) {
       if (!mongoose.Types.ObjectId.isValid(String(sourceExecutionId))) {
@@ -264,56 +314,240 @@ class JobService {
     }
 
     const normalizedSteps = normalizeSteps(resolvedSteps);
+    const forbiddenStep = normalizedSteps.find((step) => FORBIDDEN_PLAN_STEPS.has(step.tool));
+    if (forbiddenStep) {
+      throw fail('INVALID_STEP', `A scheduled job cannot run "${forbiddenStep.tool}" as a step.`);
+    }
     const ceiling = AUTONOMY_SCOPES.includes(riskCeiling) ? riskCeiling : 'reversible';
     const scope = evaluateJobScope({ steps: normalizedSteps, riskCeiling: ceiling }, resolveCapability);
     if (!scope.ok) throw fail(scope.code, scope.error, { detail: scope });
 
     // Bounded autonomy: a runaway client cannot fill the scheduler with an
     // unbounded number of active/paused definitions.
-    const liveJobs = await Job.countDocuments({
-      userId,
-      workspaceId: scopedWorkspaceId,
-      status: { $in: ['ACTIVE', 'PAUSED'] }
-    });
-    if (liveJobs >= MAX_LIVE_JOBS) {
-      throw fail('TOO_MANY_JOBS', `At most ${MAX_LIVE_JOBS} active or paused scheduled jobs are allowed per workspace.`);
+    if (enforceLimit) {
+      const liveJobs = await Job.countDocuments({
+        userId,
+        workspaceId: scopedWorkspaceId,
+        status: { $in: ['ACTIVE', 'PAUSED'] }
+      });
+      if (liveJobs >= MAX_LIVE_JOBS) {
+        throw fail('TOO_MANY_JOBS', `At most ${MAX_LIVE_JOBS} active or paused scheduled jobs are allowed per workspace.`);
+      }
     }
 
-    const normalizedTrigger = normalizeTrigger(trigger, { now: new Date() });
-    if (!normalizedTrigger.ok) {
-      throw fail(normalizedTrigger.code, normalizedTrigger.error);
-    }
-
-    const nextRunAt = computeNextRun(normalizedTrigger.trigger, new Date());
-    if (!nextRunAt) {
-      throw fail('NO_FUTURE_RUN', 'This trigger has no future occurrence.');
-    }
-
-    const job = new Job({
+    return {
       userId,
       workspaceId: scopedWorkspaceId,
       title: truncate(String(title || sourceTitle || 'Scheduled job').trim(), 140) || 'Scheduled job',
       prompt: truncate(resolvedPrompt || '', 2000),
       trigger: normalizedTrigger.trigger,
+      nextRunAt,
+      riskCeiling: ceiling,
       action: {
         type: 'plan',
         prompt: truncate(resolvedPrompt || '', 2000),
+        reminderText: '',
         steps: normalizedSteps,
         sourceExecutionId: sourceId
       },
-      status: 'ACTIVE',
-      riskCeiling: ceiling,
       notifyOn: {
         success: notifyPrefs.success !== false,
         failure: notifyPrefs.failure !== false
       },
-      nextRunAt
+      scope
+    };
+  }
+
+  async createJob({
+    userId,
+    workspaceId = null,
+    title,
+    prompt = '',
+    trigger,
+    steps,
+    sourceExecutionId = null,
+    riskCeiling = 'reversible',
+    notifyOn = {},
+    actionType = 'plan',
+    reminderText = '',
+    startPaused = false
+  } = {}) {
+    const prepared = await this._prepareJob({
+      userId,
+      workspaceId,
+      title,
+      prompt,
+      trigger,
+      steps,
+      sourceExecutionId,
+      riskCeiling,
+      notifyOn,
+      actionType,
+      reminderText
+    });
+
+    const paused = startPaused === true;
+    const job = new Job({
+      userId: prepared.userId,
+      workspaceId: prepared.workspaceId,
+      title: prepared.title,
+      prompt: prepared.prompt,
+      trigger: prepared.trigger,
+      action: prepared.action,
+      status: paused ? 'PAUSED' : 'ACTIVE',
+      riskCeiling: prepared.riskCeiling,
+      notifyOn: prepared.notifyOn,
+      nextRunAt: paused ? null : prepared.nextRunAt,
+      pausedAt: paused ? new Date() : null
     });
     await job.save();
 
     const payload = serializeJob(job);
     notifier.jobUpdated(userId, payload);
     return payload;
+  }
+
+  // Validation-only path for the natural-language draft endpoint. It uses the
+  // exact same trigger/scope/normalization contract as createJob but writes
+  // nothing and does not count against the live-job cap.
+  async previewJob({
+    userId,
+    workspaceId = null,
+    title,
+    prompt = '',
+    trigger,
+    steps,
+    sourceExecutionId = null,
+    riskCeiling = 'reversible',
+    notifyOn = {},
+    actionType = 'plan',
+    reminderText = ''
+  } = {}) {
+    const prepared = await this._prepareJob({
+      userId,
+      workspaceId,
+      title,
+      prompt,
+      trigger,
+      steps,
+      sourceExecutionId,
+      riskCeiling,
+      notifyOn,
+      actionType,
+      reminderText,
+      enforceLimit: false
+    });
+
+    return {
+      title: prepared.title,
+      prompt: prepared.prompt,
+      trigger: {
+        ...prepared.trigger,
+        description: describeTrigger(prepared.trigger)
+      },
+      action: {
+        type: prepared.action.type,
+        prompt: prepared.action.prompt,
+        reminderText: prepared.action.reminderText,
+        stepCount: prepared.action.steps.length,
+        // Draft confirmation happens client-side, so the owner receives the
+        // exact arguments it is about to persist. Serialized existing jobs
+        // still expose only tool names.
+        steps: prepared.action.steps.map((step) => ({
+          tool: step.tool,
+          args: step.args || {}
+        })),
+        sourceExecutionId: prepared.action.sourceExecutionId
+          ? String(prepared.action.sourceExecutionId)
+          : null
+      },
+      riskCeiling: prepared.riskCeiling,
+      nextRunAt: prepared.nextRunAt,
+      scope: prepared.scope
+        ? {
+          ceiling: prepared.scope.ceiling,
+          steps: (prepared.scope.steps || []).map((step) => ({
+            tool: step.tool,
+            scope: step.scope,
+            risk: step.risk
+          }))
+        }
+        : null
+    };
+  }
+
+  async updateJob(jobId, patch = {}, { userId, workspaceId = null } = {}) {
+    const job = await this.getJob(jobId, { userId, workspaceId });
+    if (['CANCELLED', 'COMPLETED'].includes(job.status)) {
+      throw fail('INVALID_STATE', `Cannot edit a ${job.status.toLowerCase()} job.`);
+    }
+
+    const body = patch && typeof patch === 'object' ? patch : {};
+    const allowed = new Set(['title', 'trigger', 'notifyOn']);
+    const forbidden = Object.keys(body).filter((key) => !allowed.has(key));
+    if (forbidden.length) {
+      throw fail(
+        'IMMUTABLE_FIELDS',
+        'Only title, trigger, and notification preferences can be edited. Create a new job to change its steps.',
+        { fields: forbidden }
+      );
+    }
+
+    const now = new Date();
+    if (body.title !== undefined) {
+      job.title = truncate(String(body.title || '').trim(), 140) || job.title;
+    }
+    if (body.trigger !== undefined) {
+      const normalizedTrigger = normalizeTrigger(body.trigger, { now });
+      if (!normalizedTrigger.ok) {
+        throw fail(normalizedTrigger.code, normalizedTrigger.error);
+      }
+      const nextRunAt = computeNextRun(normalizedTrigger.trigger, now);
+      if (!nextRunAt) {
+        throw fail('NO_FUTURE_RUN', 'This trigger has no future occurrence.');
+      }
+      job.trigger = normalizedTrigger.trigger;
+      job.nextRunAt = job.status === 'ACTIVE' ? nextRunAt : null;
+    }
+    if (body.notifyOn !== undefined && body.notifyOn && typeof body.notifyOn === 'object') {
+      job.notifyOn = {
+        success: body.notifyOn.success !== false,
+        failure: body.notifyOn.failure !== false
+      };
+    }
+
+    job.updatedAt = now;
+    await job.save();
+    const payload = serializeJob(job);
+    notifier.jobUpdated(userId, payload);
+    return payload;
+  }
+
+  async cancelReminders({ userId, workspaceId = null } = {}) {
+    if (!userId) throw fail('UNAUTHORIZED', 'A signed-in account is required.');
+    if (String(userId).startsWith(GUEST_PREFIX)) {
+      throw fail('GUEST_NOT_ALLOWED', 'Scheduled jobs require a signed-in account.');
+    }
+    const scoped = normalizeWorkspaceId(workspaceId);
+    const reminders = await Job.find({
+      userId,
+      workspaceId: scoped,
+      'action.type': 'reminder',
+      status: { $in: ['ACTIVE', 'PAUSED', 'FAILED'] }
+    });
+    const now = new Date();
+    for (const job of reminders) {
+      job.status = 'CANCELLED';
+      job.cancelledAt = now;
+      job.nextRunAt = null;
+      job.lockedAt = null;
+      job.lockedBy = null;
+      job.updatedAt = now;
+      await job.save();
+      this._cancelActiveRun(job._id);
+      notifier.jobUpdated(userId, serializeJob(job));
+    }
+    return reminders.length;
   }
 
   async listJobs({ userId, workspaceId = null, limit = 30, status = null } = {}) {
@@ -430,6 +664,47 @@ class JobService {
     const occurrenceKey = trigger === 'schedule' && scheduledFor
       ? `schedule:${new Date(scheduledFor).toISOString()}`
       : `${trigger}:${new Date().toISOString()}:${randomUUID()}`;
+
+    // Durable reminders have no Execution and no tool/credit path. The
+    // occurrence is still recorded as a JobRun so history, unread state, and
+    // push/in-app notifications are identical to plan jobs.
+    if (job.action && job.action.type === 'reminder') {
+      let run;
+      try {
+        run = await JobRun.create({
+          jobId: job._id,
+          userId: job.userId,
+          workspaceId: job.workspaceId || null,
+          occurrenceKey,
+          scheduledFor: scheduledFor || null,
+          trigger,
+          status: 'RUNNING',
+          startedAt: new Date()
+        });
+      } catch (error) {
+        if (error && error.code === 11000) {
+          const existing = await JobRun.findOne({ jobId: job._id, occurrenceKey }).lean();
+          return { run: existing ? serializeRun(existing) : null, execution: null, duplicate: true };
+        }
+        throw error;
+      }
+
+      await Job.updateOne(
+        { _id: job._id },
+        { $inc: { runCount: 1 }, $set: { updatedAt: new Date() } }
+      );
+      const summary = truncate(
+        job.action.reminderText || job.prompt || job.title,
+        MAX_SUMMARY
+      );
+      const final = await this._finalizeRun(job, run, {
+        status: 'SUCCEEDED',
+        summary,
+        error: null,
+        evidence: []
+      });
+      return { run: final, execution: null, reminder: true };
+    }
 
     if (!scope.ok) {
       const run = await this._recordBlockedRun(job, {

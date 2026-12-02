@@ -12,7 +12,7 @@ const MAX_TOOLS_PER_REQUEST = 6;
 // There is no GitHub/automation group because no such tools are registered.
 const CAPABILITY_GROUPS = {
   memory: ['memorize', 'recallMemory', 'storeUserFact'],
-  calendar: ['checkCalendar', 'scheduleMeeting', 'createReminder', 'setReminder', 'stopReminder'],
+  calendar: ['checkCalendar', 'scheduleMeeting', 'createReminder', 'setReminder', 'stopReminder', 'scheduleJob'],
   web: ['webSearch', 'scrapeWebsite', 'openWebsite', 'getTopNews'],
   media: ['playMedia', 'stopMedia'],
   comms: ['sendEmail', 'sendWhatsAppMessage'],

@@ -1,76 +1,81 @@
-const cron = require('node-cron');
-
 module.exports = {
     schema: {
         type: "function",
         function: {
             name: "setReminder",
-            description: "Schedule a proactive background reminder or recurring alarm for the user. Convert the user's requested time into a valid cron expression.",
+            description: "Create a durable background reminder or recurring alarm for the user. Convert the user's requested time into a valid five-field cron expression.",
             parameters: {
                 type: "object",
                 properties: {
-                    reminderText: { 
-                        type: "string", 
-                        description: "The exact message to speak to the user when the reminder triggers." 
+                    reminderText: {
+                        type: "string",
+                        description: "The exact message to show when the reminder triggers."
                     },
-                    cronExpression: { 
-                        type: "string", 
-                        description: "A valid standard cron expression (e.g., '* * * * *' for every minute, '0 * * * *' for every hour)." 
+                    cronExpression: {
+                        type: "string",
+                        description: "A valid standard five-field cron expression (e.g. '0 9 * * *')."
+                    },
+                    timezone: {
+                        type: "string",
+                        description: "Optional IANA timezone, e.g. Asia/Kolkata. Defaults to UTC."
                     }
                 },
                 required: ["reminderText", "cronExpression"]
             }
         }
     },
-    
-    execute: async (args, passedUserId) => {
-        let uid = typeof passedUserId === 'object' && passedUserId !== null 
-            ? (passedUserId.userId || passedUserId.id || passedUserId._id) : passedUserId;
-        uid = String(uid);
 
-        console.log(`[Tool: setReminder] Scheduling Cron for user ${uid}: ${args.cronExpression} -> "${args.reminderText}"`);
-        
+    execute: async (args, context) => {
+        // Lazy require avoids the tools <- TaskExecutor <- TaskPlanner <-
+        // jobService <- tools load cycle.
+        const jobService = require('../services/jobService');
+
+        const actor = context && typeof context === 'object' ? context : {};
+        const uid = actor.userId || actor.id || actor._id || context;
+        if (!uid) {
+            return { success: false, error: "A signed-in account is required for reminders." };
+        }
+        if (String(uid).startsWith('guest_')) {
+            return { success: false, error: "Scheduled reminders require a signed-in account." };
+        }
+
+        const reminderText = String(args.reminderText || '').trim();
+        const cronExpression = String(args.cronExpression || '').trim();
+        const timezone = String(args.timezone || 'UTC').trim() || 'UTC';
+
+        if (!reminderText) {
+            return { success: false, error: "A reminder needs a message." };
+        }
+        if (!cronExpression) {
+            return { success: false, error: "A reminder needs a cron expression." };
+        }
+
         try {
-            if (!cron.validate(args.cronExpression)) {
-                return { success: false, message: "Invalid cron expression generated." };
-            }
-
-            if (!global.userCronJobs.has(uid)) {
-                global.userCronJobs.set(uid, []);
-            }
-            if (global.userCronJobs.get(uid).length >= 5) {
-                return { success: false, message: "You already have 5 active reminders. Please cancel them before setting a new one." };
-            }
-
-            const task = cron.schedule(args.cronExpression, () => {
-                console.log(`[Cron Triggered] Executing reminder for exact user: ${uid}`);
-                
-                // 🚀 THE FIX: Fetch the Set of all active tabs
-                const userSockets = global.connectedSockets?.get(uid);
-                
-                if (userSockets && userSockets.size > 0) {
-                    console.log(`[Cron Success] Broadcasting reminder to ${userSockets.size} active tab(s)!`);
-                    // Blast the reminder to every open window!
-                    userSockets.forEach(liveSocket => {
-                        liveSocket.emit('ai:client:action', {
-                            type: 'TRIGGER_REMINDER',
-                            message: args.reminderText
-                        });
-                    });
-                } else {
-                    console.log(`[Cron Failed] Could not find any active browser tabs for user ${uid}.`);
-                }
+            const job = await jobService.createJob({
+                userId: String(uid),
+                workspaceId: actor.workspaceId ?? null,
+                title: reminderText,
+                prompt: reminderText,
+                actionType: 'reminder',
+                reminderText,
+                trigger: { type: 'schedule', cron: cronExpression, timezone },
+                notifyOn: { success: true, failure: true }
             });
 
-            global.userCronJobs.get(uid).push(task);
-
-            return { 
-                success: true, 
-                message: `I have successfully scheduled the reminder: "${args.reminderText}" to run on pattern [${args.cronExpression}].` 
+            return {
+                success: true,
+                jobId: job.jobId,
+                message: `I scheduled the reminder "${reminderText}" for ${job.trigger.description}. It is durable and will survive the current session.`
             };
         } catch (error) {
-            console.error(`[Tool: setReminder] Error:`, error);
-            return { success: false, error: "Failed to schedule the reminder." };
+            if (error?.code === 'INVALID_CRON') {
+                return { success: false, error: "Invalid cron expression generated. Please try again with a clearer time." };
+            }
+            if (error?.code === 'TOO_MANY_JOBS') {
+                return { success: false, error: error.message || "Too many active scheduled jobs." };
+            }
+            console.error(`[Tool: setReminder] Error:`, error?.message || error);
+            return { success: false, error: error?.message || "Failed to schedule the reminder." };
         }
     }
 };

@@ -32,6 +32,8 @@ const TOOL_CATALOG = [
     about: 'Schedule a proactive background or recurring reminder.' },
   { name: 'stopReminder', category: 'Calendar & Reminders', requires: null, example: 'Stop my active reminders',
     about: 'Stop, clear, or cancel active background reminders and alarms.' },
+  { name: 'scheduleJob', category: 'Calendar & Reminders', requires: null, example: 'Schedule a recurring weather summary every weekday at 8am',
+    about: 'Create a durable scheduled job from plain language. It is created paused for review before activation.' },
   { name: 'recallMemory', category: 'Memory', requires: null, example: 'What do you remember about my projects?',
     about: 'Search long-term memory for past knowledge, facts, or documents.' },
   { name: 'memorize', category: 'Memory', requires: null, example: 'Remember that I prefer concise answers',

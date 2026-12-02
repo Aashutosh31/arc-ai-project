@@ -35,8 +35,14 @@ const JobStepSchema = new mongoose.Schema(
 
 const ActionSchema = new mongoose.Schema(
   {
-    type: { type: String, enum: ['plan'], default: 'plan' },
+    // 'plan' clones executable steps; 'reminder' is a durable notification
+    // with no Execution/tool/credit path.
+    type: { type: String, enum: ['plan', 'reminder'], default: 'plan' },
     prompt: { type: String, default: '' },
+    // Reminder-only payload. Kept separate from `prompt` so serializers and
+    // the scheduler can tell a durable reminder from a plan job without
+    // inspecting free-form text.
+    reminderText: { type: String, default: '' },
     steps: { type: [JobStepSchema], default: [] },
     // Provenance only: the plan this definition was cloned from. A job keeps
     // working even if that Execution is later pruned.

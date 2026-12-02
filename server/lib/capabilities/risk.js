@@ -54,6 +54,7 @@ const NATIVE_SCOPE_RISK = Object.freeze({
   createReminder: Object.freeze({ scope: SCOPE_REVERSIBLE, risk: 'low' }),
   setReminder: Object.freeze({ scope: SCOPE_REVERSIBLE, risk: 'low' }),
   stopReminder: Object.freeze({ scope: SCOPE_REVERSIBLE, risk: 'low' }),
+  scheduleJob: Object.freeze({ scope: SCOPE_REVERSIBLE, risk: 'low' }),
   memorize: Object.freeze({ scope: SCOPE_REVERSIBLE, risk: 'low' }),
   storeUserFact: Object.freeze({ scope: SCOPE_REVERSIBLE, risk: 'low' }),
 

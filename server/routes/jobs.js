@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const jobService = require('../services/jobService');
+const jobDraftService = require('../services/jobDraftService');
 const { protect } = require('../middleware/authMiddleware');
 const { getActor, isGuestActor } = require('../lib/actor');
 
@@ -35,7 +36,9 @@ const sendError = (res, error) => {
       ? 401
       : error?.code === 'INVALID_STATE' || error?.code === 'TRIGGER_EXPIRED'
         ? 409
-        : 400;
+        : error?.code === 'DRAFT_PROVIDER_ERROR'
+          ? 503
+          : 400;
   return res.status(status).json({
     error: error?.message || 'Scheduled job request failed.',
     code: error?.code || 'JOB_ERROR',
@@ -79,6 +82,23 @@ router.post('/notifications/read', async (req, res) => {
   }
 });
 
+router.post('/draft', async (req, res) => {
+  if (rejectGuest(req, res)) return;
+  try {
+    const body = req.body || {};
+    const result = await jobDraftService.draft({
+      userId: userIdFor(req),
+      workspaceId: workspaceFor(req),
+      prompt: body.prompt,
+      timezone: body.timezone
+    });
+    res.json(result);
+  } catch (error) {
+    console.error('[Jobs] draft error:', error?.message || error);
+    sendError(res, error);
+  }
+});
+
 router.post('/', async (req, res) => {
   if (rejectGuest(req, res)) return;
   try {
@@ -92,6 +112,8 @@ router.post('/', async (req, res) => {
       steps: body.steps,
       sourceExecutionId: body.sourceExecutionId || null,
       riskCeiling: body.riskCeiling,
+      actionType: body.actionType,
+      reminderText: body.reminderText,
       notifyOn: body.notifyOn
     });
     res.status(201).json({ job });
@@ -110,6 +132,22 @@ router.get('/:jobId', async (req, res) => {
     });
     res.json({ job: jobService._private.serializeJob(job) });
   } catch (error) {
+    sendError(res, error);
+  }
+});
+
+router.patch('/:jobId', async (req, res) => {
+  if (rejectGuest(req, res)) return;
+  try {
+    const body = req.body || {};
+    const { workspaceId: bodyWorkspaceId, ...patch } = body;
+    const job = await jobService.updateJob(req.params.jobId, patch, {
+      userId: userIdFor(req),
+      workspaceId: bodyWorkspaceId ?? req.query.workspaceId ?? null
+    });
+    res.json({ job });
+  } catch (error) {
+    console.error('[Jobs] update error:', error?.message || error);
     sendError(res, error);
   }
 });
