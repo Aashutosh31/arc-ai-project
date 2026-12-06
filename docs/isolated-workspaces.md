@@ -11,7 +11,7 @@ This document describes the **current** workspace model: ownership, scoping, and
 ## Ownership Model
 
 - `Workspace.owner` is an **ObjectId reference to a real user**. Only signed-in users own workspaces.
-- **Guests** (`guest_<uuid>` actors) are short-circuited out of workspace routes and resolve to `null` workspace context — they get a from-guest-scoped conversation experience but no persistent workspace or long-term memory.
+- **Guests** (`guest_<uuid>` actors) are short-circuited out of workspace routes and resolve to `null` workspace context — they get a guest-scoped conversation experience but no persistent workspace or long-term memory.
 - The canonical actor abstraction (`server/lib/actor.js`) guarantees REST and Socket.IO agree on whose workspace is active.
 
 ---
@@ -36,10 +36,12 @@ Every major runtime entity carries `workspaceId`:
 - messages
 - memories (`AIMemory`, `UserFact`)
 - executions
+- scheduled jobs (`Job`) and their run history
+- MCP server configuration (`McpServerConfig`)
 - search / retrieval
 - vector indexing (Pinecone namespaces `workspace_<id>`)
 
-No cross-workspace leakage is permitted: retrieval, memory writes, and search are always scoped to the active workspace.
+No cross-workspace leakage is permitted: retrieval, memory writes, search, and job scheduling are always scoped to the active workspace. Guests cannot own workspaces, create or inspect jobs, or persist long-term memory.
 
 ---
 

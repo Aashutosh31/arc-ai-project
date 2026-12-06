@@ -38,7 +38,7 @@
 
 <img src="https://img.shields.io/badge/LLM--ROUTER-Groq%20%7C%20Gemini-00fff5?style=for-the-badge&labelColor=0d0221&color=00fff5" />
 <img src="https://img.shields.io/badge/VOICE-Half--Duplex%20Advanced%20Voice-b026ff?style=for-the-badge&labelColor=0d0221&color=b026ff" />
-<img src="https://img.shields.io/badge/TOOLS-22--Tool%20Registry-ff2ee6?style=for-the-badge&labelColor=0d0221&color=ff2ee6" />
+<img src="https://img.shields.io/badge/TOOLS-23--Tool%20Registry-ff2ee6?style=for-the-badge&labelColor=0d0221&color=ff2ee6" />
 <img src="https://img.shields.io/badge/STREAMING-Socket.IO%20Real--time-39ff14?style=for-the-badge&labelColor=0d0221&color=39ff14" />
 
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/Aashutosh31/badge.svg)](https://hub.xerj.org/contributors/Aashutosh31)
@@ -72,7 +72,9 @@ A conventional chatbot is a stateless request/response loop — you ask, it answ
 - **Conversational voice with barge-in** — a half-duplex turn-based voice model with interruption, streaming speech-to-text, and streaming text-to-speech.
 - **Live vision & multimodal routing** — the current webcam frame is captured at utterance time and routed only to a multimodal-capable provider.
 - **Workspace-scoped memory** — semantic (Pinecone) plus structured (MongoDB) retrieval, isolated per workspace and never shared across workspaces.
-- **22 autonomous tools** — web research, calendar/email/reminders, media, UI actuation, and ECMAScript (QuickJS/WASM) code sandboxing through a provider-independent registry.
+- **23 autonomous tools + external MCP tools** — web research, calendar/email/reminders, durable scheduled jobs, media, UI actuation, and ECMAScript (QuickJS/WASM) code sandboxing through a provider-independent registry, plus user-connected MCP servers discovered at runtime.
+- **Durable scheduled jobs** — natural-language scheduling creates paused, reviewable cron or one-time jobs with run history and success/failure notifications; jobs execute only within their approved read/reversible tool scope.
+- **Approval-gated actions** — consequential capabilities require a single-use, time-limited, server-authoritative approval bound to the initiating actor.
 - **Multi-provider AI orchestration** — capability-based routing across **Groq** and **Gemini** with automatic fallback, never silently degrading a multimodal request to a text-only model.
 - **Realtime streaming** — Socket.IO chunk delivery with zero artificial delay by default and persistence that never blocks the stream.
 
@@ -101,14 +103,13 @@ AIService (orchestration)
  ↓
 LLMRouter
  ├── Groq (primary, text/tools/streaming)
- ├── Gemini (multimodal, voice STT, vision)
- └── Gemini (multimodal + fallback)
+ └── Gemini (multimodal, voice STT/TTS, vision, fallback)
  ↓
 Tool Registry / Memory (Pinecone + MongoDB) / Workspace / Task Execution
  ↓
 Streaming Runtime (Socket.IO chunks, zero artificial delay)
  ↓
-Text + TTS (browser speechSynthesis or server Gemini audio)
+Text + TTS (server speech: Sarvam streaming with Gemini fallback, or browser speechSynthesis)
  ↓
 Client
 ```
@@ -119,7 +120,7 @@ Deep dives live in **[`docs/`](docs/)**:
 - [`docs/llm-providers.md`](docs/llm-providers.md) — LLMRouter, providers, capabilities, fallback.
 - [`docs/advanced-voice.md`](docs/advanced-voice.md) — Advanced Voice state machine, STT/TTS paths, configuration.
 - [`docs/vision-and-multimodal.md`](docs/vision-and-multimodal.md) — live webcam vision and multimodal routing.
-- [`docs/autonomous-tools.md`](docs/autonomous-tools.md) — the 22-tool registry and execution model.
+- [`docs/autonomous-tools.md`](docs/autonomous-tools.md) — the 23-tool registry, MCP tools, and execution model.
 - [`docs/memory-and-rag.md`](docs/memory-and-rag.md) — memory learning and workspace-scoped retrieval.
 - [`docs/isolated-workspaces.md`](docs/isolated-workspaces.md) — workspace isolation and ownership.
 
@@ -164,14 +165,17 @@ Provider choice, model defaults, fallback pinning, and the optional streaming-de
 
 ## 🛠️ Tool System
 
-ARC-AI maintains a **provider-independent, convention-based tool registry** (`server/tools/index.js`) that auto-discovers any `{ schema, execute }` module in the tools directory. The current registry exposes **22 tools**:
+ARC-AI maintains a **provider-independent, convention-based tool registry** (`server/tools/index.js`) that auto-discovers any `{ schema, execute }` module in the tools directory. The current registry exposes **23 built-in tools**:
 
 - **Communication:** `sendEmail` (Google Apps Script webhook), `sendWhatsAppMessage`
 - **Calendar & time:** `checkCalendar`, `scheduleMeeting`, `getTime`, `createReminder`, `setReminder`, `stopReminder`
+- **Proactive scheduling:** `scheduleJob` (durable cron or one-time job, created paused for review)
 - **Research:** `webSearch`, `getTopNews`, `getWeather`, `scrapeWebsite`, `deepResearchSwarm`
 - **Memory:** `memorize`, `recallMemory`, `storeUserFact`
 - **UI actuation (client action):** `changeTheme`, `openWebsite`, `copyToClipboard`, `playMedia`, `stopMedia`
 - **Computation:** `executeCode` (QuickJS/WASM sandbox)
+
+**External MCP tools.** Signed-in users can connect Model Context Protocol servers from **Settings → MCP / Integrations** (stdio or streamable HTTP). Each connection's tools are discovered at runtime and exposed to the model alongside native tools — through the same capability policy, approval, credit, and observability boundaries. MCP configuration is account-scoped and secret values stay server-side.
 
 **Tool calling flow:**
 
@@ -287,7 +291,7 @@ Responsible disclosure: see [`SECURITY.md`](SECURITY.md).
 
 ## 🖥️ Browser Automation
 
-- **WhatsApp automation** uses `puppeteer-core` + a system-installed Chromium (configurable via `CHROMIUM_PATH`, `CHROME_BIN`, `PUPPETEER_EXECUTABLE_PATH`). Headless browsers are idle-reaped after inactivity to preserve memory.
+- **WhatsApp automation** uses `puppeteer-core` + a system-installed Chromium (configurable through the environment’s browser-binary override). Headless browsers are idle-reaped after inactivity to preserve memory.
 - The Docker image installs Chromium + all required libraries so WhatsApp/Puppeteer run inside containers (see [`docs`](docs/) and `server/RAILWAY_DOCKER_NOTES.md`).
 - There is **no general-purpose server-side browser-automation tool** beyond the WhatsApp integration; user-facing "open website / play media / change theme" behaviors are delivered as client-side actions over the socket, not headless browsing.
 
@@ -297,7 +301,7 @@ Responsible disclosure: see [`SECURITY.md`](SECURITY.md).
 
 <div align="center">
 
-<img src="https://skillicons.dev/icons?i=react,vite,nodejs,express,socketio,mongodb,webpack&theme=dark" />
+<img src="https://skillicons.dev/icons?i=react,vite,nodejs,express,socketio,mongodb&theme=dark" />
 
 </div>
 
@@ -306,7 +310,7 @@ Responsible disclosure: see [`SECURITY.md`](SECURITY.md).
 | Category | Technologies |
 | --- | --- |
 | **Frontend** | React, Vite, styled-components, Web Speech API (SpeechRecognition + speechSynthesis), Socket.IO client |
-| **Backend** | Node.js, Express.js, Socket.IO, node-cron, BullMQ |
+| **Backend** | Node.js, Express.js, Socket.IO, cron-parser (durable job scheduling) |
 | **Database** | MongoDB (Mongoose), Pinecone (Vector RAG), Gemini embeddings |
 | **AI / ML Runtime** | Groq (GPT-OSS 120B via OpenAI-compatible API), Gemini |
 | **Sandboxing** | quickjs-emscripten (WebAssembly code execution) |
@@ -316,7 +320,7 @@ Responsible disclosure: see [`SECURITY.md`](SECURITY.md).
 
 ## 📦 Configuration
 
-Configuration is documented in one authoritative place: [`.env.example`](.env.example) (the root and `server/` copies are kept in sync). Copy it, replace every placeholder with your own value, and never commit the resulting `.env` files.
+Configuration is documented in one authoritative place: the environment template (`.env.example`). A copy is provided at the repository root and in `server/`; the backend reads the `server/` copy. Copy it, replace every placeholder with your own value, and never commit the resulting `.env` files.
 
 | Group | What it covers | Required |
 | --- | --- | --- |
@@ -373,7 +377,7 @@ cd ../client
 npm install
 ```
 
-If the backend runs somewhere other than `http://localhost:5000`, create a `.env` (see template above) and set `VITE_API_URL`. Then:
+If the backend runs somewhere other than `http://localhost:5000`, create a client environment file from its template and point it at your backend URL. Then:
 
 ```bash
 npm run dev
@@ -395,25 +399,30 @@ The backend listens on `http://localhost:5000`. See `server/RAILWAY_DOCKER_NOTES
 
 ## 🧪 Testing
 
-Tests use a framework-free harness (`assert`-based `check`/`checkAsync`) and run directly with `node` — no Jest/Mocha, no `npm test` script.
+Tests use a framework-free `assert`-based harness and run with `node`; each package exposes an aggregate `npm test` script (the server also has an explicit runner). Individual suites can be run directly.
 
 ```bash
 # Server
-node tests/groqProvider.test.js          # unit tests (no API key needed)
-node tests/groqProvider.mock.test.js     # mock lifecycle tests (no API key needed)
-node tests/groqProvider.live.test.js     # LIVE integration tests (needs GROQ_API_KEY)
-node tests/streamingRuntime.test.js      # streaming delay / non-blocking persistence
-node tests/ttsService.test.js            # TTS segmentation, WAV framing, buffering
+cd server
+npm test                                   # aggregate runner
+node tests/proactiveJobs.test.js           # durable job scheduling
+node tests/approvalStore.test.js           # single-use / TTL approvals
+node tests/mcpGateRouting.test.js          # MCP tool gating and routing
+node tests/streamingRuntime.test.js        # streaming delivery / non-blocking persistence
+node tests/ttsService.test.js              # TTS segmentation and audio framing
+node tests/groqProvider.live.test.js       # LIVE integration of the Groq provider (needs a provider key)
 
 # Client
-node scripts/testVoiceMachine.js         # Advanced Voice state-machine regression tests
+cd ../client
+npm test                                   # approval UI + voice state + voice runtime suites
 ```
 
 | Kind | Coverage |
 | --- | --- |
-| **Unit tests** | Provider contract/routing/fallback, streaming runtime, TTS pure logic, voice state machine |
+| **Unit / integration tests** | Provider contract, routing and fallback, streaming runtime, TTS logic, voice state machine, capability policy and approvals, idempotency, workspace ownership, memory layers, MCP gate routing, proactive jobs |
 | **Mock tests** | Groq provider request/response lifecycle against a mocked OpenAI client (no network) |
-| **Live API tests** | Real Groq calls (skipped unless a provider key is configured), router fallback to Gemini |
+| **Live API tests** | Real Groq calls, skipped unless a provider key is configured |
+| **Mongo-backed tests** | Opt-in via the server's Mongo test script; require a reachable database |
 | **Manual browser QA** | Voice recognition/TTS/microphone flows are **not** automated — no live-browser testing has been performed in CI |
 
 CI (`.github/workflows/ci.yml`) runs lint/typecheck, the client build, client and server test suites, a blocking critical-severity dependency audit with high-severity advisories reported, and a TruffleHog secret scan on every push and pull request.
@@ -432,27 +441,28 @@ CI (`.github/workflows/ci.yml`) runs lint/typecheck, the client build, client an
 - **TTS autoplay restrictions** — browsers block audio without a prior user gesture; interact with the app once (click/tap) before relying on voice replies.
 - **Stale guest-session recovery** — the frontend validates cached guest tokens on load; on rejection it clears the stale session and mints a fresh one automatically.
 - **Conversation/workspace mismatch** — conversations are actor- and workspace-scoped. Cross-actor access 404s; if a conversation seems to "disappear," confirm the correct workspace is active.
-- **Docker/Chromium startup problems** — the image installs Chromium and its libraries; `docker-entrypoint.sh` auto-detects the binary. Override with `CHROMIUM_PATH` if Puppeteer still can't find an executable, and ensure adequate RAM for headless Chromium.
+- **Docker/Chromium startup problems** — the image installs Chromium and its libraries; `docker-entrypoint.sh` auto-detects the binary. Override the browser binary path in the environment if Puppeteer still can't find an executable, and ensure adequate RAM for headless Chromium.
 
 <img src="https://capsule-render.vercel.app/api?type=rect&color=0:00fff5,50:b026ff,100:ff2ee6&height=3" width="100%"/>
 
-## ✨ Recent Architecture & Stability Improvements
+## ✨ Current Runtime Highlights
 
-Recent work refocused the runtime around identity correctness, conversational voice, streaming performance, and honest error handling:
+The runtime is built around identity correctness, workspace isolation, proactive autonomy, and honest failure handling:
 
 - **Canonical actor identity** — every auth method (guest, Google, local) resolves to a single `{ type, id }` actor shared by REST and Socket.IO.
-- **Workspace attribution correction** — conversations/memories/executions are strictly workspace- and actor-scoped; ownership is user-ObjectId based.
-- **Stale guest-session recovery** — the client validates and auto-renews expired guest sessions.
-- **Conversation message-loading race protection** — safer pagination/sync during workspace switches.
-- **Truthful AI provider error classification** — provider failures are normalized and reported with model/key diagnostics, never masked or misleading.
+- **Workspace isolation** — conversations, memories, executions, and scheduled jobs are strictly workspace- and actor-scoped.
+- **Durable scheduled jobs** — natural-language job creation, paused-for-review activation, cron/one-time triggers, run history, and success/failure notifications.
+- **Approval-gated capabilities** — consequential actions require single-use, TTL-bounded approval that is re-validated immediately before execution.
+- **External MCP tools** — account-scoped MCP server connections discovered at runtime and governed by the same policy and approval layer as native tools.
+- **Persistent personal context** — layered long-term and conversation context merged with recency weighting and duplicate suppression.
+- **Durable plan resume** — multi-step plans and their history survive reconnects instead of restarting from scratch.
+- **Truthful provider error classification** — provider failures are normalized and reported with model/key diagnostics, never masked or misleading.
 - **Malformed Unicode sanitization** — lone surrogates are normalized before hitting provider request bodies.
-- **Generation terminal-state fixes** — streams and abort paths always settle (idempotent `isFinal`/cleanup), so the UI can't get stuck.
-- **Groq provider integration** — added Groq as the primary text/tools provider with streaming, tool calling, and tool-call delta assembly.
-- **Response streaming latency optimization** — removed the default per-chunk artificial delay (no artificial delay by default).
-- **Non-blocking persistence** — database/vector writes never gate socket delivery.
+- **Generation terminal-state fixes** — streams and abort paths always settle (idempotent finalization/cleanup), so the UI cannot get stuck.
+- **Non-blocking persistence** — database and vector writes never gate socket delivery.
 - **Advanced Voice half-duplex state machine** — explicit conversational turn state machine with barge-in, silence detection, and stale-callback protection.
 
-These are summarized as architectural improvements; historical release notes remain in the `docs/` index (`docs/isolated-workspaces.md`, `docs/v1.0.0-RELEASE.md`).
+Historical release notes remain in the `docs/` index (`docs/isolated-workspaces.md`, `docs/v1.0.0-RELEASE.md`).
 
 <img src="https://capsule-render.vercel.app/api?type=rect&color=0:00fff5,50:b026ff,100:ff2ee6&height=3" width="100%"/>
 

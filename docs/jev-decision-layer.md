@@ -45,8 +45,8 @@ legacy / existing ARC routing      (authoritative fallback)
 - **Jev** answers four bounded typed questions in one request via the AI SDK's
   `experimental_evaluate` against `typesafe-ai/jev` over Vercel AI Gateway.
 - **Legacy** is provider-agnostic and always safe. Jev failures (timeout, rate
-  limit, malformed response, missing key) degrade here. `JEV_FAIL_OPEN=true`
-  (default) never lets a decision failure block a normal request.
+  limit, malformed response, missing key) degrade here. Fail-open mode
+  (the default) never lets a decision failure block a normal request.
 
 ## Decision contract
 
@@ -82,7 +82,7 @@ one consistent direction.
 
 ## Confidence thresholds
 
-`JEV_NO_TOOL_THRESHOLD` and `JEV_TOOL_THRESHOLD` (both default `0.90`):
+Two configurable confidence thresholds (both default `0.90`):
 
 - `needsExternalCapability=false` with probability ≥ no-tool threshold →
   **skip gate may open** (see safety guards).
@@ -126,17 +126,16 @@ Rest of ARC depends only on `./decision`'s public facade
 
 ## Environment
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `AI_GATEWAY_API_KEY` | – | Vercel AI Gateway key (backend only). Unset ⇒ Jev unavailable ⇒ legacy. |
-| `JEV_ENABLED` | `true` | Master switch for the Jev provider. |
-| `JEV_MODEL` | `typesafe-ai/jev` | Decision model id. |
-| `JEV_NO_TOOL_THRESHOLD` | `0.90` | Min confidence to open the skip gate. |
-| `JEV_TOOL_THRESHOLD` | `0.90` | Min confidence to treat as a tool request. |
-| `JEV_DECISION_TIMEOUT_MS` | `500` | Max decision wait (clamped 50..10000). |
-| `JEV_FAIL_OPEN` | `true` | Fall back to legacy routing on any decision error. |
+The decision layer is configured entirely through the server environment. Configuration covers:
 
-Policy is loaded once at module load; restart to pick up env changes.
+- a gateway key for the decision model (unset ⇒ the decision provider is unavailable ⇒ legacy routing),
+- a master enable/disable switch,
+- the decision model id,
+- confidence thresholds for the skip gate and tool-request classification,
+- a bounded decision timeout,
+- a fail-open switch that falls back to legacy routing on any decision error.
+
+Exact variable names, defaults, and accepted values live in the repository environment template. Policy is loaded once at module load; restart to pick up configuration changes.
 
 ## Tests
 

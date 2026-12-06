@@ -42,7 +42,7 @@ which describes the implementation as it exists in code.
 | --- | --- | --- |
 | Browser `SpeechRecognition` (webkit/Chrome) | **Rejected** — not on the critical path | Vendor-specific, Firefox/Safari inconsistent, no server visibility/audit, cannot feed the same transcript into ARC's tool layer; also disallowed by spec ("never uses browser speech recognition"). |
 | **Gemini transcription (`generateContent`/unary)** | **Chosen (fallback)** | `gemini-3.5-transcribe` is the current unary model for recorded audio (Interactions/Files API). Kept as the streaming provider's fallback; env key already present. |
-| **Sarvam realtime STT (`saaras:v3-realtime`)** | **Chosen (default primary, realtime)** | Native WebSocket, PCM16-LE 16 kHz in, `stream_type=fast` incremental interims + authoritative finals, built-in VAD `speech_start/end` events routed as `voice:stt:speech:start/end`, and per-final `language` + `language_confidence` (auto-detection; the one provider confidence signal we feed the client). Requires `SARVAM_API_KEY`; server resamples the client's 24 kHz frames to 16 kHz on the wire. |
+| **Sarvam realtime STT (`saaras:v3-realtime`)** | **Chosen (default primary, realtime)** | Native WebSocket, PCM16-LE 16 kHz in, `stream_type=fast` incremental interims + authoritative finals, built-in VAD `speech_start/end` events routed as `voice:stt:speech:start/end`, and per-final `language` + `language_confidence` (auto-detection; the one provider confidence signal we feed the client). Requires a configured Sarvam key; server resamples the client's 24 kHz frames to 16 kHz on the wire. |
 | Gemini Live API (`gemini-3.5-transcribe-live`) | **Documented / future path** | Sub-second streaming interims, `interim_input_transcription` + finalized `input_transcription`, built-in `custom_vocabulary` (up to 1,000 terms), automatic activity detection, 10-minute sessions, 85+ languages. Live API is Chrome/Edge-aligned and bidirectional over WebSockets; Firefox/Safari support is weaker, so it is not the default transport today. Runs server-to-server (our design) or client-to-server with ephemeral tokens. |
 | Deepgram Nova / AssemblyAI / Azure Speech | Rejected (for now) | Additional credentials + a second server-side integration with no capability the chosen provider lacks for this scope; documented as a clean provider seam. |
 | Local (Whisper.cpp / Vosk) | Rejected | CPU/RAM cost on the ARC host, model maintenance, and no meaningful latency win for a conversational voice runtime on this hardware. |
@@ -203,6 +203,6 @@ which describes the implementation as it exists in code.
   vocabulary bias) are not exercised today because neither chosen path has a
   `custom_vocabulary` knob that reliably improves short utterances; the
   deterministic normalizer covers the gap.
-- Real-provider acceptance depends on `SARVAM_API_KEY` (primary) or
-  `GEMINI_API_KEY` (fallback) present in `server/.env`; the deterministic mock
+- Real-provider acceptance depends on a Sarvam key (primary) or a Gemini key
+  (fallback) configured in the server environment; the deterministic mock
   provider covers pipeline acceptance everywhere.

@@ -100,7 +100,7 @@ Related documents:
 3. **Conversation lifecycle** — for non-guests, a new `Conversation` is created when none is supplied (`ai:conversation:created`); the user `Message` is saved.
 4. **Request tracking** — an `AbortController` per socket; a superseding request or `ai:stream:stop` aborts the previous one.
 5. **Context assembly** — rule-based calendar-intent classifier, recent `AIMemory` (+ `UserFact` for non-guests), workspace retrieval context (`WorkspaceContextManager`), optional document parsing.
-6. **Generation** — `LLMRouter.generate()` with the 22-tool schema set; multimodal requests set `taskMode: 'multimodal'`.
+6. **Generation** — `LLMRouter.generate()` with the native tool schema set plus any discovered MCP tools; multimodal requests set `taskMode: 'multimodal'`.
 7. **Tool execution** — if `toolCalls` are returned:
    - **Planner path** (`shouldUsePlanner`) → `TaskPlanner.createPlan()` + `executePlan()`, streaming progress events (`execution.*`).
    - **Inline path** → sequential `TaskExecutor.executeTool()`, with `ToolRecoveryManager` recovery.
@@ -117,7 +117,7 @@ Related documents:
 `server/lib/llm/StreamingRuntime.js` owns delivery:
 
 - **Provider streaming** — Groq/Gemini `stream` generators are consumed chunk-by-chunk; each chunk is emitted over Socket.IO immediately.
-- **Zero artificial delay by default** — `LLM_STREAM_CHUNK_DELAY_MS` defaults to `0` (`??` nullish chain, so an explicit `0` stays `0`).
+- **Zero artificial delay by default** — no per-chunk delay is applied unless an operator explicitly opts into one to simulate a typing effect.
 - **Non-blocking persistence** — background callbacks (persistence, vector writes) are chained off-band (`trackCallback`) and **never** gate or break socket delivery.
 - **Finalization** — every path terminates with an `isFinal: true` chunk; interruption aborts the stream but still settles terminal state. `consume()` respects `socket.isInterrupted`.
 
@@ -129,24 +129,33 @@ Related documents:
 - Every major runtime entity (`Conversation`, `Message`, `AIMemory`, `UserFact`, `Execution`) carries `workspaceId`.
 - Pinecone vectors are namespaced per workspace (`workspace_<id>`); search never crosses namespaces.
 - Migration/back-compat: `createDefaultWorkspace()` auto-creates a default workspace and migrates legacy unscoped documents.
+- Scheduled jobs (`Job`) and MCP server configuration (`McpServerConfig`) are likewise owner- and workspace-scoped; guests cannot create or inspect jobs, and MCP configuration requires a signed-in account.
 
 ---
 
-## 6. Persistence
+## 6. Proactive Jobs & External Tools
 
-- **MongoDB (Mongoose)** — conversations, messages, memories, user facts, executions, guest sessions, workspaces, users.
+- **Durable jobs** — `scheduleJob` creates a paused, reviewable cron or one-time job with steps limited to read or reversible tools. The scheduler runs jobs within their stored permission scope, records run history, and pushes success/failure notifications. Job creation and inspection are owner- and workspace-scoped.
+- **MCP tools** — signed-in users can register MCP servers (stdio or streamable HTTP) from the settings UI. Their tools are discovered at runtime, namespaced per server, and merged into capability discovery alongside native tools, so the same policy, approval, credit, and observability layers apply.
+- **Capability policy** — native and MCP capabilities are classified by scope and risk, and guests are hard-denied consequential/external capabilities by default.
+
+---
+
+## 7. Persistence
+
+- **MongoDB (Mongoose)** — conversations, messages, memories, user facts, executions, guest sessions, workspaces, users, scheduled jobs and their runs, MCP server configuration.
 - **Pinecone** — semantic vectors, upserted in the background after exchanges (`workspaceIndexService`), namespaced per workspace.
 - **Embeddings** — `embeddingService` uses Gemini `gemini-embedding-001` with an SHA1-based LRU cache.
 
 ---
 
-## 7. Observability
+## 8. Observability
 
 Structured logs cover: canonical actor ids, workspace resolution/switch, route selection (`route.selected`/`route.completed`), fallback transitions, provider failure classification (`describeProviderFailure` — diagnostics carry *no* keys, audio, or message text), stream interruption/completion, and credits.
 
 ---
 
-## 8. Compatibility & Guardrails
+## 9. Compatibility & Guardrails
 
 - Tool schemas are provider-independent; per-provider translation happens only at the provider adapter boundary.
 - Multimodal requests are capability-filtered across the whole provider order (no invalid fallback paths).
@@ -155,7 +164,7 @@ Structured logs cover: canonical actor ids, workspace resolution/switch, route s
 
 ---
 
-## 9. Historical Timeline
+## 10. Historical Timeline
 
 Prior release documentation:
 

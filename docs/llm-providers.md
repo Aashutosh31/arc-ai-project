@@ -23,7 +23,7 @@ A provider exposes: `generate(request)`, `canHandleRequest(request)`, `isAvailab
 | **Gemini** | `gemini` | 100 | ✅ | ✅ | ✅ | ✅ |
 | **Groq** | `groq` | 90 | ✅ | ✅ | ✅ | ❌ |
 
-- **Groq** (active provider) uses the OpenAI SDK against `https://api.groq.com/openai/v1`. Its default model `openai/gpt-oss-120b` is **text-only**; image attachments are rejected explicitly. It supports streaming tool-call delta assembly and forced single-tool selection (`tool_choice`) for MCP action enforcement.
+- **Groq** (active provider) uses the OpenAI SDK against Groq's OpenAI-compatible endpoint. Its default model is a **text-only** GPT-OSS 120B model; image attachments are rejected explicitly. It supports streaming tool-call delta assembly and forced single-tool selection (`tool_choice`) for MCP action enforcement.
 - **Gemini** is fully multimodal, uses `@google/genai`, and also performs server-side voice transcription (`transcribeAudio`), optional server TTS, and workspace embedding generation (`gemini-embedding-001`).
 
 > Capabilities are declared in code and enforced by `canHandleRequest()` + router-level filtering. Not every provider is guaranteed identical tool behavior; the router only guarantees that unsupported capabilities never reach a provider.
@@ -40,13 +40,13 @@ A provider exposes: `generate(request)`, `canHandleRequest(request)`, `isAvailab
    - `multimodal` → **Gemini**
    - `lightweight` / `memory_compression` → **Groq** (else Gemini)
    - default → **Groq** (else Gemini)
-   - If `LLM_PRIMARY_PROVIDER` is set to a concrete provider, that provider is used directly; `LLM_FORCE_PROVIDER` hard-forces one provider.
+   - If configuration pins a concrete primary provider, that provider is used directly; configuration can also hard-force a single provider.
 3. **Builds the provider order** (`buildProviderOrder`) — forced → request `preferredProvider` → primary → every other available provider, **skipping any provider that cannot handle the request** (e.g. Groq on image requests).
 4. **Generates with failover**:
    - **Non-streaming:** iterates the order; only retryable failures (rate limit, invalid key, 5xx, timeout, model error) trigger fallback. Diagnostics stamp `providerId`, `providerCode`, `model`, `keyConfigured`.
    - **Streaming:** `createFallbackStream` yields from the primary; if the stream fails *before emitting any chunk*, and the failure is retryable, it switches to the next capable provider. Once chunks have reached the client, mid-stream fallback is not attempted (the stream is terminated with an error).
    - Invalid fallback paths (a provider that can't handle the request) are blocked with a 400 error rather than silently skipped.
-5. `LLM_FALLBACK_PROVIDER` is read by the router but the fallback cascade is currently derived from **availability + capability filtering** rather than this value.
+5. A configured fallback preference is read by the router, but the cascade is currently derived from **availability + capability filtering** rather than that value.
 
 ---
 
@@ -54,37 +54,25 @@ A provider exposes: `generate(request)`, `canHandleRequest(request)`, `isAvailab
 
 ### Groq (primary)
 
-- Env: `GROQ_API_KEY`, `GROQ_MODEL` (default `openai/gpt-oss-120b`).
-- OpenAI-compatible endpoint: `https://api.groq.com/openai/v1`.
+- Configured with a Groq API key and model setting from the environment; default model is GPT-OSS 120B.
+- OpenAI-compatible endpoint.
 - Text, streaming, tool calling (with streamed tool-call delta assembly). No image support.
 
 ### Gemini
 
-- Env: `GEMINI_API_KEY`, `GEMINI_MODEL` (default `gemini-2.5-flash`), `GEMINI_REASONING_MODEL`, `GEMINI_VISION_MODEL`.
+- Configured with a Gemini API key and model settings from the environment, including separate model overrides for vision and reasoning tasks.
 - Resolves: multimodal → vision model; reasoning/long-context/tool → reasoning model; else default.
 - Text, streaming, tool calling (function declarations, `AUTO` mode), images (embedded base64 parts), plus voice transcription and optional server TTS.
 
 ---
 
-## 5. Environment Configuration
+## 5. Configuration
 
-```env
-GROQ_API_KEY=
-GROQ_MODEL=openai/gpt-oss-120b
+Provider credentials, model defaults, per-task model overrides, primary/fallback pinning, forcing, and the optional streaming-delay knob are read from the environment at startup.
 
-GEMINI_API_KEY=
-# GEMINI_MODEL=gemini-2.5-flash
-# GEMINI_REASONING_MODEL=gemini-2.5-flash
-# GEMINI_VISION_MODEL=gemini-2.5-flash
+The authoritative list of variable names, defaults, and accepted values is the repository's environment template (`.env.example`). This document intentionally describes them by role rather than restating them, so there is one source of truth.
 
-# Router (optional; 'auto' is the default)
-# LLM_PRIMARY_PROVIDER=auto    # auto | groq | gemini
-# LLM_FALLBACK_PROVIDER=
-# LLM_FORCE_PROVIDER=
-# LLM_STREAM_CHUNK_DELAY_MS=0
-```
-
-> **Never commit actual API keys.** All keys are read from `process.env` at runtime; providers are available only when their key is set (`isAvailable()`).
+> **Never commit actual API keys.** All keys are read from the process environment at runtime; providers are available only when their key is set (`isAvailable()`).
 
 ---
 
@@ -92,7 +80,7 @@ GEMINI_API_KEY=
 
 - **Configuration-driven:** the provider order is derived from environment/config, not hard-coded (modulo the `auto` heuristics above).
 - **Capability-aware:** providers that cannot satisfy a request are filtered out of the order, up-front and mid-stream, and multimodal requests are never sent to text-only providers.
-- **Fail-safe:** if no provider remains, a descriptive error is thrown (`No LLM providers are available. Configure GROQ_API_KEY or GEMINI_API_KEY.` or a multimodal-specific message).
+- **Fail-safe:** if no provider remains, a descriptive error is thrown — including a multimodal-specific message when no capable provider exists.
 
 ---
 
@@ -103,6 +91,6 @@ See the test section of the README. Relevant commands:
 ```bash
 node tests/groqProvider.test.js          # unit: provider contract, tool sanitization, routing/fallback
 node tests/groqProvider.mock.test.js     # mock: Groq request/response lifecycle (no API key)
-node tests/groqProvider.live.test.js     # live: real Groq calls (requires GROQ_API_KEY)
+node tests/groqProvider.live.test.js     # live: real Groq calls (requires a provider key)
 node tests/streamingRuntime.test.js      # streaming delivery/persistence tests
 ```

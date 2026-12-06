@@ -36,8 +36,8 @@ Voice mode is a single resolution: `getVoiceMode()` returns `'server'` when `has
 
 | Path | When | Details |
 | --- | --- | --- |
-| **Streaming server TTS (Voice Runtime 3.0, primary)** | `TTS_PROVIDER=sarvam` (or `gemini`) with the matching provider key set | ONE continuous synthesis session per assistant response (`startStream/writeText/flush/cancel/close` in `server/services/voiceTtsProvider.js`). LLM deltas flow into a semantic buffer (multi-sentence chunks ~480 chars, opener merge-forward, never mid-word); each chunk synthesizes with prior-chunk prosody context (same voice/rhythm, never repeated). Speech-normalized input (`server/services/speechNormalize.js`: markdown/lists/tables/links read as pauses, never as markup). Sarvam (`bulbul:v3`) streams linear16 24 kHz over its API WebSocket and is re-emitted as binary PCM16-LE mono 24 kHz over the existing authenticated Socket.IO connection (`voice:tts:start/audio/end/error/cancel`), every packet carrying explicit format + monotonic `seq`. The client plays it through an `AudioWorklet` ring buffer (`VoiceAudioEngine`): device-default `AudioContext` rate with explicit resampling, bounded staging for pre-activation audio, pre-roll/jitter buffer, sequence validation, instant flush on barge-in. No OS speech services, no primary `SpeechSynthesis`, no browser-name branches. |
-| **Server Gemini TTS (legacy compat)** | `TTS_PROVIDER=gemini` and `GEMINI_API_KEY` set | Pre-v3 WAV segments (`ai:tts:audio`) for old clients. New clients ignore this path while a `voice:tts:*` stream is active so the two voices never overlap. |
+| **Streaming server TTS (Voice Runtime 3.0, primary)** | server speech provider configured to Sarvam (default) or Gemini, with the matching provider key set | ONE continuous synthesis session per assistant response (`startStream/writeText/flush/cancel/close` in `server/services/voiceTtsProvider.js`). LLM deltas flow into a semantic buffer (multi-sentence chunks ~480 chars, opener merge-forward, never mid-word); each chunk synthesizes with prior-chunk prosody context (same voice/rhythm, never repeated). Speech-normalized input (`server/services/speechNormalize.js`: markdown/lists/tables/links read as pauses, never as markup). Sarvam (`bulbul:v3`) streams linear16 24 kHz over its API WebSocket and is re-emitted as binary PCM16-LE mono 24 kHz over the existing authenticated Socket.IO connection (`voice:tts:start/audio/end/error/cancel`), every packet carrying explicit format + monotonic `seq`. The client plays it through an `AudioWorklet` ring buffer (`VoiceAudioEngine`): device-default `AudioContext` rate with explicit resampling, bounded staging for pre-activation audio, pre-roll/jitter buffer, sequence validation, instant flush on barge-in. No OS speech services, no primary `SpeechSynthesis`, no browser-name branches. |
+| **Server Gemini TTS (legacy compat)** | server speech provider configured to Gemini with a Gemini key set | Pre-v3 WAV segments (`ai:tts:audio`) for old clients. New clients ignore this path while a `voice:tts:*` stream is active so the two voices never overlap. |
 | **Browser speech synthesis (fallback only)** | No provider key (sarvam/gemini both missing), streaming disabled, or streaming unavailable | `speechSynthesis` with natural-voice preference, sentence/clause-split queue, Firefox resume guard, and a suppression threshold for very long replies. Used ONLY as fallback — never the primary path when streaming is active. |
 
 A per-response `ai:tts:mode` event tells the client which engine to use, so they never play simultaneously. `GET /api/voice/tts-config` advertises streaming availability, PCM format, and event names without exposing credentials. Voice settings (provider, voice, speed, streaming toggle, fallback toggle) live in `client/src/utils/voiceSettings.js` (localStorage, no secrets). See [`llm-providers.md`](./llm-providers.md) and the README for TTS environment variables.
@@ -168,27 +168,13 @@ Server STT/TTS availability is announced by the server (`GET /api/voice/tts-conf
 
 ## 12. Configuration
 
-Environment (server):
+Voice configuration is environment-driven and documented by role in the repository's `.env.example`, which is the single source of truth for variable names, defaults, and accepted values. The server reads:
 
-```env
-# Voice transcription (server-owned STT)
-SARVAM_API_KEY=...            # primary provider; auto-detected languages (default STT_PROVIDER=sarvam)
-GEMINI_API_KEY=...            # fallback when Sarvam is unavailable
-STT_PROVIDER=sarvam           # sarvam (default with key) | gemini | mock (deterministic, for tests/harness)
-SARVAM_STT_MODEL=saaras:v3-realtime
-SARVAM_STT_LANGUAGE=auto      # BCP-47 (e.g. hi-IN) or 'auto' (auto-detect)
-SARVAM_STT_SILENCE_MS=700
-SARVAM_STT_MIN_SPEECH_MS=250
+- **Speech-to-text:** a provider selection (Sarvam realtime by default with a key, Gemini, or a deterministic mock for tests/harness), the provider key(s), the realtime model, a language override or `auto` detection, and silence/minimum-speech timings.
+- **Text-to-speech:** a provider selection (Sarvam, browser, or Gemini), the provider key(s), the model, speaker, and reply language/voice.
+- **Fallback:** Gemini is used when Sarvam is not configured or unavailable.
 
-# Optional server TTS (default TTS_PROVIDER=sarvam when SARVAM_API_KEY set)
-TTS_PROVIDER=sarvam           # sarvam | browser | gemini
-SARVAM_TTS_MODEL=bulbul:v3
-SARVAM_TTS_SPEAKER=shubh
-SARVAM_TTS_LANGUAGE=en-IN     # fallback; unsupported codes (incl. or-IN→od-IN) map to en-IN
-GEMINI_API_KEY=...
-GEMINI_TTS_MODEL=gemini-2.5-flash-preview-tts
-TTS_VOICE=Kore
-```
+The authoritative values live in the environment template; this document describes them by role so credentials and exact names are not duplicated here.
 
 Explicit capture format for both mic input and server-synthesized audio: PCM signed 16-bit LE mono **24 kHz** (`sampleRate: 24000`, `channels: 1`, `endianness: 'le'`); every frame and audio packet carries the format plus a monotonic `seq`.
 
@@ -199,7 +185,7 @@ Tunables in `useAdvancedVoice.js` (client constants): `SILENCE_SUBMIT_MS=1500`, 
 ## 13. Troubleshooting
 
 - **Microphone permission denied / no device** — the client reports a truthful error (`VOICE_PERMISSION_DENIED`, `VOICE_NO_DEVICE`, `VOICE_DEVICE_BUSY`, `VOICE_MIC_FAILED`); re-enable mic access for the site and toggle voice again.
-- **STT unavailable (`VOICE_STT_UNAVAILABLE`)** — the server has no active STT provider (no `SARVAM_API_KEY` and no `GEMINI_API_KEY`). Typing still works.
+- **STT unavailable (`VOICE_STT_UNAVAILABLE`)** — the server has no active STT provider (no server speech provider key configured). Typing still works.
 - **STT session did not start (`VOICE_STT_TIMEOUT`)** — `voice:stt:started` did not arrive in ~8 s; disconnect/reconnect resets the channel, and the UI explains that typing still works.
 - **TTS never plays** — usually an autoplay-policy issue: interact with the page first.
 - **Different voices on different machines** — browser voices are OS-provided; the server-Gemini path removes this variance (when enabled).
@@ -217,7 +203,7 @@ Tunables in `useAdvancedVoice.js` (client constants): `SILENCE_SUBMIT_MS=1500`, 
   - `node server/tests/voiceStt.test.js` — server STT coordinator (sessions, bounds, dedupe, providers, cancel).
   - `node server/tests/sttServiceSarvam.test.js` — Sarvam STT coordinator over an injected socket (explicit wire format, detected language/confidence feedback, commit/supersede/cancel, stale rejection, VAD-event speech boundaries).
   - Sarvam wire unit tests (all in `server/tests/`): `sarvamLanguage.test.js` (detected-language → Bulbul code mapping, or-IN→od-IN, en-IN fallback), `sarvamAudio.test.js` (24→16 kHz resample parity), `sarvamStt.test.js` (URL params, connect gates, error classification, commit guard), `sarvamTts.test.js` (config-first handshake, single session reuse, language override, cancel, buffer flush).
-  - `node server/tests/sarvamLive.test.js` (needs `SARVAM_API_KEY`) — real endpoint smoke: silence STT session, `stream_type=fast`, one-line TTS into audible audio, `hi-IN` override.
+  - `node server/tests/sarvamLive.test.js` (needs a Sarvam key) — real endpoint smoke: silence STT session, `stream_type=fast`, one-line TTS into audible audio, `hi-IN` override.
   - `node server/tests/voiceRuntime.test.js`, `server/tests/ttsService.test.js` — server TTS semantics.
   - `npm run test:sarvam` (both) — full Sarvam offline suite; the local browser-acceptance harness (`.tmp-voice-e2e/`, not committed) provides real headless Firefox + Chromium end-to-end input/output acceptance (`run-acceptance.js [browser] [mock|gemini]`, `run-acceptance-real.js [browser] [mock|gemini|sarvam]`; fake-mic capture → STT interim/final → audible reply → barge-in → cancel).
 - **Not automated:** real-speech transcription quality on the physical microphone, audible listening judgement on real speakers, and browser behaviors outside Firefox/Chromium (Edge/Safari) still require manual QA.

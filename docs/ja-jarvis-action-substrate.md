@@ -323,7 +323,7 @@ capability + context + policy.
 ### Complete native classification
 
 The native classification table (`server/lib/capabilities/risk.js`) now covers
-every registered native tool (22), classified from each tool implementation:
+every registered native tool, classified from each tool implementation:
 
 - **read / low:** getTime, getWeather, getTopNews, webSearch, scrapeWebsite,
   checkCalendar, recallMemory
@@ -496,7 +496,7 @@ shipped the state + transport + enforcement only.
   the initiating socket's id to a different user. `cancel()` is deliberately
   user-bound only: it has no client-facing event (it is the server's own abort
   rollback) and can only ever turn a pending gate into a failure.
-- TTL: `DEFAULT_TTL_MS = 30000`, env `APPROVAL_TTL_MS`, mirroring the MCP
+- TTL: a 30 s default, overridable through the environment, mirroring the MCP
   constant `REQUEST_TIMEOUT_MS` (`server/lib/mcp/limits.js`) — one bounded
   interactive round-trip. Lazy expiry on resolve/cancel plus a per-record
   unref'd timer; a PENDING record past expiry can never approve.
@@ -529,7 +529,7 @@ reconnect is not an abort signal.
 `socket.id`. Because the approval is bound to the connection that was asked,
 the replacement connection can never resolve the pre-reconnect approval: it is
 non-resolvable from the moment the socket is replaced and the request then
-fails closed at its own `APPROVAL_TTL_MS` (default 30s) with
+fails closed at its own configured TTL (default 30 s) with
 `approvalState: 'EXPIRED'`. The alternative — a client-carried session token
 that survives reconnect — would be a client-asserted identity and a new
 multi-device/out-of-band approval system (mobile push, approval links), which
@@ -747,7 +747,7 @@ round trip to the execution path.
   E11000 insert race is retried as a re-read — never a duplicate authority).
 - **Bounded refresh**: an unref'd interval (`startRefreshTimer` /
   `stopRefreshTimer`) refreshes at least every `FRESHNESS_BOUND_MS` (default
-  60 s, override `OPERATOR_POLICY_REFRESH_MS`, floor 1 s; graceful shutdown
+  60 s, configurable through the environment, floor 1 s; graceful shutdown
   stops the timer before the connection closes). Refresh is single-flight
   (concurrent refreshes share one in-flight read) and a revision counter
   discards a stale read that raced an operator write.
@@ -769,8 +769,8 @@ round trip to the execution path.
     (concurrent PUTs are last-writer-wins in both the document and memory);
     a failed persist never touches the in-process policy (503/500).
   - Authorization is operator-only and non-guest (fail-closed): a signed-in
-    operator/admin role, or membership in `OPERATOR_EMAILS` /
-    `OPERATOR_USER_IDS` (read at request time). Guests → 403 `GATE.GUEST`;
+    operator/admin role, or membership in a configured operator email or
+    user-id list (read at request time). Guests → 403 `GATE.GUEST`;
     non-operators → 403 `GATE.OPERATOR`.
 - **Execution path unchanged**: TaskExecutor still reads only the in-process
   knob on every execution — zero per-request Mongo queries.
@@ -855,7 +855,7 @@ context.
   and an operator deny on `native:webSearch` produced
   `capability.authorization.denied` with ZERO live invocations, ZERO envelope
   success, and ZERO credit charge while the swarm started normally (17/17
-  checks). The box itself cannot reach the real `server/.env` Mongo Atlas URI
+  checks). The box itself cannot reach the real server environment’s Mongo Atlas URI
   (the Atlas IP allow-list rejects this network; boot error reproduced), so the
   full HTTP-boot validation is environment-blocked here, not blocked by code —
   the harness + this real-config run cover the governed behavior directly.
@@ -1009,15 +1009,15 @@ A Mongo integration test built its target by **string concatenation**:
 
 ```js
 // server/tests/idempotency.mongo.test.js (before)
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27027';
+const AMBIENT_DB_URL = process.env.AMBIENT_DB_URL || 'mongodb://127.0.0.1:27027';
 const DB_NAME  = `arc_idem_accept_${process.pid}_${Date.now()}`;
-const URI      = `${MONGO_URI}/${DB_NAME}`;      // <-- the bug
+const URI      = `${AMBIENT_DB_URL}/${DB_NAME}`;      // <-- the bug
 await mongoose.connect(URI);
 ...
 await conn.dropDatabase();                        // <-- wiped the app database
 ```
 
-When the ambient `MONGO_URI` already carried a database path — the normal
+When the ambient connection string already carried a database path — the normal
 shape for an Atlas connection string — the resulting URI had **two** path
 segments (`.../jarvis_production_db/arc_idem_accept_1234_...`). The Mongo
 driver uses the **first** path segment, so the test connected to the
@@ -1062,10 +1062,9 @@ RUN_MONGO_INTEGRATION=1
 
 Optional, for multi-invocation workflows: `MONGO_TEST_RUN_ID`,
 `MONGO_TEST_DB_NAME` (reuse a run's database), and for the measurement script
-`MONGO_MEASURE_ALLOW_DESTRUCTIVE=1`.
+`MEASURE_ALLOW_DESTRUCTIVE=1`.
 
-**There is no fallback.** `MONGO_URI`, `DATABASE_URL` and application `.env`
-files are never read as a connection source. The guard reads the ambient URI for
+**There is no fallback.** The ambient connection string, the alternate database URL, and the application environment file are never read as a connection source. The guard reads the ambient URI for
 one purpose only — discovering the application database name so it can refuse
 it — and never logs it.
 
@@ -1075,7 +1074,7 @@ Intent is classified so failures are honest:
 |---|---|
 | Nothing configured | `SKIP` with the required variables printed. |
 | `MONGO_TEST_URI` or `RUN_MONGO_INTEGRATION` set but configuration unsafe | `FAIL` (exit 1). The operator asked to run; the target is wrong. |
-| `NODE_ENV=production` | Always refused, before anything else. |
+| Production mode | Always refused, before anything else. |
 
 ## Database naming
 
@@ -1160,10 +1159,10 @@ are enforced by a repository lint inside `disposableMongoSafety.test.js` (cases
 
 | Surface | Before | After |
 |---|---|---|
-| `tests/idempotency.mongo.test.js` | ambient `MONGO_URI` default, URI concatenation, direct `dropDatabase()` | guard-generated database, guarded cleanup, SKIP/FAIL per intent, env-based child |
+| `tests/idempotency.mongo.test.js` | ambient connection string default, URI concatenation, direct `dropDatabase()` | guard-generated database, guarded cleanup, SKIP/FAIL per intent, env-based child |
 | `tests/idempotency.probe-child.js` | URI in `argv[2]` | read-only `attachDisposableMongo`, key-only argv |
-| `tests/messageHistory.baseline.test.js` | ambient `MONGO_URI`/`DATABASE_URL`, real `Message` writes + `deleteMany` | Parts A/B untouched and always run; Part C gated on the disposable contract, guarded cleanup |
-| `scripts/measureMessageHistory.js` | ambient `MONGO_URI`/`DATABASE_URL`, unscoped `deleteMany` on any conversation id | explicitly designated target, read-only default, `MONGO_MEASURE_ALLOW_DESTRUCTIVE=1` for writes, cleanup scoped to the run's own probe conversation |
+| `tests/messageHistory.baseline.test.js` | the ambient connection string / alternate database URL, real `Message` writes + `deleteMany` | Parts A/B untouched and always run; Part C gated on the disposable contract, guarded cleanup |
+| `scripts/measureMessageHistory.js` | the ambient connection string / alternate database URL, unscoped `deleteMany` on any conversation id | explicitly designated target, read-only default, `MEASURE_ALLOW_DESTRUCTIVE=1` for writes, cleanup scoped to the run's own probe conversation |
 | `scripts/clearStaleGoogleCalendarTokens.js` | unchanged — authenticated production maintenance, dry-run by default | intentionally not disposable-gated (it exists to repair the application database) |
 
 Safe invocation for the measurement script:
@@ -1173,7 +1172,7 @@ cd server
 export MONGO_TEST_URI=mongodb://127.0.0.1:27017
 export MONGO_TEST_EXPECTED_HOST=127.0.0.1
 export MONGO_TEST_DISPOSABLE=1 RUN_MONGO_INTEGRATION=1
-export MONGO_MEASURE_ALLOW_DESTRUCTIVE=1
+export MEASURE_ALLOW_DESTRUCTIVE=1
 node scripts/measureMessageHistory.js --seed 500     # prints runId + database
 export MONGO_TEST_RUN_ID=<runId> MONGO_TEST_DB_NAME=<db>
 node scripts/measureMessageHistory.js --measure <conversationId>
