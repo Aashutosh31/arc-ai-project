@@ -1,6 +1,36 @@
 <div align="center">
+  
+<img src="https://capsule-render.vercel.app/api?type=rect&color=0:00fff5,50:b026ff,100:ff2ee6&height=3" width="100%"/>
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0d0221,25:1a0b3d,50:2d0a4e,75:1a0b3d,100:0d0221&height=200&section=header&text=ARC-AI&fontSize=70&fontColor=00fff5&fontAlignY=42&animation=fadeIn&desc=AUTONOMOUS%20REAL-TIME%20CONVERSATIONAL%20AGENT&descAlignY=62&descSize=16&descColor=ff2ee6" width="100%"/>
+<table>
+  <tr>
+    <td align="center" bgcolor="#0d0221">
+      <img src="https://img.shields.io/badge/●_REC-LIVE_DEMO-ff2ee6?style=flat-square&labelColor=0d0221" />
+      <img src="https://img.shields.io/badge/ARC--AI-Autonomous_Agent-00fff5?style=flat-square&labelColor=0d0221" />
+      <img src="https://img.shields.io/badge/STREAM-Socket.IO-39ff14?style=flat-square&labelColor=0d0221" />
+    </td>
+  </tr>
+  <tr>
+    <td bgcolor="#0d0221">
+      <video
+        src="https://github.com/user-attachments/assets/1cbb426e-0b8f-4693-aa6d-e161b94e9a20"
+        width="100%"
+        controls
+        muted
+        loop
+        playsinline>
+      </video>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" bgcolor="#0d0221">
+      <sub><code>voice ▸ vision ▸ tools ▸ memory ▸ realtime</code></sub>
+    </td>
+  </tr>
+</table>
+
+<img src="https://capsule-render.vercel.app/api?type=rect&color=0:ff2ee6,50:b026ff,100:00fff5&height=3" width="100%"/>
+
 
 <h1>🤖 ARC-AI: Autonomous Real-time Conversational Agent</h1>
 
