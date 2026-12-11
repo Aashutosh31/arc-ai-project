@@ -381,10 +381,11 @@ function assembleBudgetedRequest(parts) {
     } catch { return ''; }
   })();
   const renderAll = (state) => {
+    const precedence = `\n\nCURRENT THREAD PRECEDENCE: The current conversation (recent turns above, plus WORKING STATE) is authoritative. Names, labels, values, decisions, and corrections stated in this thread override any conflicting older memory, retrieval, or summary item. Never answer with an older recalled value when the thread already established a newer one. Only mention a conflict if the user asks about it.`;
     const longTermText = state.factsText
-      ? `\n\nCRITICAL CONTEXT - You permanently know these facts about the user:\n${state.factsText}` : '';
+      ? `\n\nCRITICAL CONTEXT - You permanently know these facts about the user:\n${state.factsText}${precedence}` : '';
     const retrievalText = (state.memoryText || state.ragText)
-      ? `${state.memoryText ? `\n\nRECENT MEMORY:\n${state.memoryText}` : ''}${state.ragText ? `\n\nRELEVANT RETRIEVAL CONTEXT (ranked, deduplicated):\n${state.ragText}` : ''}` : '';
+      ? `${state.memoryText ? `\n\nRECENT MEMORY:\n${state.memoryText}` : ''}${state.ragText ? `\n\nRELEVANT RETRIEVAL CONTEXT (ranked, deduplicated):\n${state.ragText}` : ''}${precedence}` : '';
     const systemPrompt = buildSystemPrompt(systemTemplate, {
       longTermText,
       retrievalText,

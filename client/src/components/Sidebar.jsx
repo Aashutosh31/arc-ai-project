@@ -634,7 +634,13 @@ export const Sidebar = ({
               {searchResults.map(item => (
                 <SearchItem key={item.id} onClick={() => handleSearchSelect(item)}>
                   <SearchItemType style={{ color: item.type === 'conversation' ? 'var(--primary-hex)' : item.type === 'message' ? 'var(--warning)' : 'var(--violet)' }}>
-                    {item.type}
+                    {item.kindLabel || (item.type === 'message'
+                      ? 'Chat history'
+                      : item.type === 'conversation'
+                        ? 'Chat'
+                        : item.type === 'userFact'
+                          ? 'Saved fact'
+                          : 'Semantic memory')}
                   </SearchItemType>
                   <div style={{ fontWeight: 600, fontSize: 13 }}>{item.title || item.snippet || 'Result'}</div>
                 </SearchItem>

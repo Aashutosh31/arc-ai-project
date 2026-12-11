@@ -25,20 +25,27 @@ const getTtsMode = () =>
     .trim()
     .toLowerCase();
 
-// ARC deliberately does not speak: text-to-speech OUTPUT was removed on
-// 2026-10-19 (product decision — ARC must not dictate replies aloud on web or
-// mobile). Microphone/STT input is unaffected. This constant is the single
-// server kill switch for speech: while false, isServerTtsActive() reports
-// false, so no server audio is ever synthesized or streamed (neither
-// `ai:tts:audio` nor `voice:tts:*` is emitted) and `ai:tts:mode` announces the
-// (now silent) browser mode. Kept named so re-enabling speech is one line.
-const SPEECH_OUTPUT_ENABLED = false;
+// ARC does not speak in ordinary text chat. Speech output is opt-in behind a
+// rollout flag (default OFF) AND an explicit per-turn Voice Mode signal from
+// the client. Microphone/STT input is unaffected.
+//
+// Read the environment at call time (not module load) so a deploy can flip the
+// flag without code changes and tests can exercise both states. While it is
+// false, isServerTtsActive() reports false, so no server audio is synthesized
+// or streamed (neither `ai:tts:audio` nor `voice:tts:*` is emitted) and
+// `ai:tts:mode` announces the silent browser mode.
+const speechOutputEnabled = () => {
+  const raw = process.env.VOICE_SPEECH_OUTPUT_ENABLED;
+  return raw === 'true' || raw === '1';
+};
 
 // "Will the selected mode produce speech right now?" Mirrors the provider
 // fallback chain in voiceTtsProvider.selectStreamingProvider so the client
 // config and the runtime never disagree: sarvam → gemini → unavailable.
-const isServerTtsActive = () => {
-  if (!SPEECH_OUTPUT_ENABLED) return false;
+// `voiceMode` must be true: only a Voice Mode turn may be spoken aloud.
+const isServerTtsActive = ({ voiceMode = false } = {}) => {
+  if (!voiceMode) return false;
+  if (!speechOutputEnabled()) return false;
   const mode = getTtsMode();
   if (mode === "gemini") return Boolean(process.env.GEMINI_API_KEY);
   if (mode === "sarvam") {

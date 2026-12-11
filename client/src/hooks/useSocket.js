@@ -518,7 +518,7 @@ export const useSocket = () => {
     };
   }, [socket]);
 
-  const sendCommand = (text, imageBase64 = null, documentData = null, conversationId = null, voiceLanguage = null) => {
+  const sendCommand = (text, imageBase64 = null, documentData = null, conversationId = null, voiceLanguage = null, voiceMode = false) => {
     if (socket) {
       isInterruptedRef.current = false; 
       if (setIsInterrupted) setIsInterrupted(false);
@@ -564,6 +564,9 @@ export const useSocket = () => {
         workspaceId: activeWorkspaceId || null,
         // Per-turn voice language auto-detected by server STT (Sarvam), if any.
         language: typeof voiceLanguage === 'string' && voiceLanguage ? voiceLanguage : null,
+        // Explicit opt-in: only a Voice Mode turn may receive spoken audio
+        // (and only when the server rollout flag is enabled).
+        voiceMode: voiceMode === true,
         clientTurnId
       }, (ack) => {
         try {

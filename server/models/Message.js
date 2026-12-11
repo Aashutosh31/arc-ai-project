@@ -59,7 +59,7 @@ const MessageSchema = new mongoose.Schema({
     default: null
   },
   metadata: {
-    turnStatus: { type: String, enum: ['pending', 'completed', 'failed'], default: undefined },
+    turnStatus: { type: String, enum: ['pending', 'completed', 'failed', 'cancelled'], default: undefined },
     tokens: {
       input: { type: Number, default: 0 },
       output: { type: Number, default: 0 }

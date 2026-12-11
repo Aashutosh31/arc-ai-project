@@ -24,11 +24,15 @@ module.exports = {
         
         try {
             let lat, lon, city;
+            const getJson = async (url) => {
+                const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+                if (!res.ok) throw new Error(`weather provider returned HTTP ${res.status}`);
+                return res.json();
+            };
 
             // Step 1: Detect Location if the user said "auto" (Zero-Click Context)
             if (!args.location || args.location.toLowerCase() === 'auto') {
-                const ipRes = await fetch('http://ip-api.com/json/');
-                const ipData = await ipRes.json();
+                const ipData = await getJson('http://ip-api.com/json/');
                 
                 if (ipData.status !== 'success') throw new Error("Could not detect IP location.");
                 
@@ -39,11 +43,10 @@ module.exports = {
             } 
             // Step 2: Otherwise, find the coordinates for the specific city they asked for
             else {
-                const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(args.location)}&count=1&language=en&format=json`);
-                const geoData = await geoRes.json();
+                const geoData = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(args.location)}&count=1&language=en&format=json`);
                 
                 if (!geoData.results || geoData.results.length === 0) {
-                     return { success: false, message: `I couldn't find coordinates for the city: ${args.location}.` };
+                     return { success: false, status: 'no_results', message: `No matching location was found for: ${args.location}.` };
                 }
                 
                 lat = geoData.results[0].latitude;
@@ -52,8 +55,10 @@ module.exports = {
             }
 
             // Step 3: Fetch the highly accurate weather data using the coordinates
-            const weatherRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&temperature_unit=celsius`);
-            const weatherData = await weatherRes.json();
+            const weatherData = await getJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&temperature_unit=celsius`);
+            if (!weatherData || !weatherData.current) {
+                return { success: false, status: 'no_results', message: 'No current weather data was returned for this location.' };
+            }
 
             // Helper to translate weather codes into readable text
             const wmoCodes = {

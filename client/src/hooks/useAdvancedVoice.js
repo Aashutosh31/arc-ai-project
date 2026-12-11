@@ -197,6 +197,10 @@ export const useAdvancedVoice = (onFinalCommand, onInterrupt) => {
 
   const exitVoiceMode = useCallback(() => {
     clearTimers();
+    // Discard any audio still playing from the current turn. Voice Mode owns
+    // exactly one playback engine per turn; leaving it running would let a
+    // reply keep speaking after the user exits.
+    try { getSharedVoiceEngine()?.cancelStream?.(); } catch { /* ignore */ }
     pendingClarificationRef.current = null;
     clarificationRef.current = false;
     setClarification(null);

@@ -186,6 +186,14 @@ export const ChatProvider = ({ children }) => {
         lastMsg.isStreaming = false;
         lastMsg.isInterrupted = true;
       }
+      // The turn's user bubble is the durable outcome carrier; mark it
+      // Stopped locally so the live UI matches the persisted state.
+      for (let i = updated.length - 1; i >= 0; i -= 1) {
+        if (updated[i]?.sender === 'user') {
+          updated[i] = { ...updated[i], turnStatus: 'cancelled' };
+          break;
+        }
+      }
       return updated;
     });
     setIsProcessing(false);

@@ -215,9 +215,17 @@ const ToolCallCard = memo(({ call }) => {
       ? 'var(--success)'
       : status === 'failed'
         ? 'var(--destructive)'
-        : 'var(--warning)';
+        : status === 'no_results'
+          ? 'var(--foreground-muted)'
+          : 'var(--warning)';
   const statusLabel =
-    status === 'success' ? 'Succeeded' : status === 'failed' ? 'Failed' : 'Pending';
+    status === 'success'
+      ? 'Succeeded'
+      : status === 'failed'
+        ? 'Failed'
+        : status === 'no_results'
+          ? 'No data'
+          : 'Pending';
   const showResult = hasResult(call?.output);
 
   return (

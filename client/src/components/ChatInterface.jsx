@@ -470,7 +470,7 @@ const ChatMessage = memo(({ msg, isSpeaking, isLast }) => {
       <MessageRow $role="user" data-message-id={msg.id ? String(msg.id) : undefined}>
         <UserBubble>
           <UserText>{text}</UserText>
-          {msg.turnStatus && <small role="status">{msg.turnStatus === 'pending' ? 'Pending — awaiting response' : msg.turnStatus === 'completed' ? 'Completed' : 'Failed — response did not complete successfully'}</small>}
+          {msg.turnStatus && <small role="status">{msg.turnStatus === 'pending' ? 'Pending — awaiting response' : msg.turnStatus === 'completed' ? 'Completed' : msg.turnStatus === 'cancelled' ? 'Stopped' : 'Failed — response did not complete successfully'}</small>}
           {msg.image && <BubbleImage src={msg.image} alt="Upload" />}
           {msg.documentName && <DocumentChip>📄 {msg.documentName}</DocumentChip>}
         </UserBubble>

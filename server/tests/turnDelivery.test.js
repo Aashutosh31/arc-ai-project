@@ -57,6 +57,25 @@ test('outer generation failure cannot mark the saved prompt completed', async ()
   delivery.bind(Promise.resolve({_id:'user'})); await delivery.settle();
   assert.equal(status,'failed');
 });
+
+test('explicit Stop persists cancelled, never a generic failure', async () => {
+  let status;
+  const delivery = new TurnDelivery({Message:{findByIdAndUpdate:async (id, update) => {status=update.$set['metadata.turnStatus'];return {_id:id};}},publish:()=>{}});
+  delivery.bind(Promise.resolve({_id:'user'}));
+  // The abort path first marks failure, then the intentional stop wins.
+  delivery.status = 'failed';
+  delivery.stop();
+  await delivery.settle();
+  assert.equal(status, 'cancelled');
+});
+
+test('late completion cannot override an explicit Stop', () => {
+  const delivery = new TurnDelivery({ Message: { findByIdAndUpdate: async () => ({}) }, publish: () => {} });
+  delivery.stop();
+  // A late provider round must never rewrite the outcome after abort.
+  delivery.complete([{ status: 'success' }]);
+  assert.equal(delivery.status, 'cancelled');
+});
 test('actual AIService wires detached pending write, final persistence and failure settlement', () => {
   const source = fs.readFileSync(path.join(__dirname,'../services/AIService.js'),'utf8');
   assert.match(source,/turnStatus: 'pending'/);

@@ -73,7 +73,11 @@ router.get('/tts-config', async (req, res) => {
   try {
     const ttsService = require('../services/ttsService');
     const sttService = require('../services/sttService');
-    const streaming = ttsService.isServerTtsActive();
+    // Advertise the VOICE-MODE capability. Actual speech still requires the
+    // per-turn `voiceMode` opt-in (and the server rollout flag), but reporting
+    // false here while the flag is on would make the client permanently
+    // choose browser fallback and never open the server PCM channel.
+    const streaming = ttsService.isServerTtsActive({ voiceMode: true });
     const stt = sttService.getConfig();
     return res.json({
       streamingAvailable: streaming,

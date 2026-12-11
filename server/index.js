@@ -415,7 +415,7 @@ io.on('connection', (socket) => {
     });
 
     socket.on('ai:stt:final', async (data, ack) => {
-        const { command, image, document, conversationId, workspaceId: incomingWorkspaceId, language } = data;
+        const { command, image, document, conversationId, workspaceId: incomingWorkspaceId, language, voiceMode } = data;
         const userId = socket.userId;
         socket.isInterrupted = false;
 
@@ -502,7 +502,7 @@ io.on('connection', (socket) => {
         // It only shapes the server TTS voice for THIS reply — never stored.
         // `ownedConversationId` was verified against socket.userId above, so no
         // downstream query can address a conversation this actor does not own.
-        await AIService.processQuery(userId, command, socket, image, document, ownedConversationId, effectiveWorkspaceId, language, emitTurnAck);
+        await AIService.processQuery(userId, command, socket, image, document, ownedConversationId, effectiveWorkspaceId, language, emitTurnAck, voiceMode === true);
     });
 
     socket.on('disconnect', () => {

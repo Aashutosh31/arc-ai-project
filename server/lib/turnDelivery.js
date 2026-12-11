@@ -5,10 +5,21 @@ class TurnDelivery {
     this.publish = publish;
     this.userWrite = null;
     this.status = 'failed'; // completion must be explicitly confirmed
+    this.stopped = false;
   }
   bind(write) { this.userWrite = write; }
   complete(toolCalls = []) {
+    // An explicit Stop is terminal: a late provider round that finishes after
+    // the abort must not rewrite the user's intentional outcome.
+    if (this.stopped) return;
     this.status = toolCalls.some(call => call.status === 'failed') ? 'failed' : 'completed';
+  }
+  // Explicit user Stop: an intentional terminal state, not a generic failure.
+  // Late provider chunks are already gated client-side and the in-flight
+  // request is aborted; this persists the truthful outcome across reloads.
+  stop() {
+    this.stopped = true;
+    this.status = 'cancelled';
   }
   async settle() {
     const user = await this.userWrite;

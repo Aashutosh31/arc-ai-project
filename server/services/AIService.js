@@ -25,6 +25,10 @@ const {
 } = require("./workspaceSearchService");
 const WorkspaceContextManager = require("./WorkspaceContextManager");
 const { loadMemoryCandidates, loadFactCandidates } = require("./memoryRetrievalService");
+const { shouldPersistDurableMemory, isExplicitNoSave } = require("../lib/memoryPolicy");
+const { detectPublicReleaseIntent } = require("../lib/publicReleaseIntent");
+const { detectLocalTimeIntent } = require("../lib/localTimeIntent");
+const { classifyToolResult } = require("../lib/toolOutcome");
 const TaskPlanner = require("./TaskPlanner");
 const ToolRecoveryManager = require("./ToolRecoveryManager");
 const { upsertTextVector } = require("./workspaceIndexService");
@@ -4783,6 +4787,7 @@ class AIService {
     workspaceId = null,
     voiceLanguage = null,
     turnAck = null,
+    voiceMode = false,
   ) {
     // Turn delivery receipt. A client MAY attach an ack to `ai:stt:final`;
     // this is how its optimistic bubble gets bound to the DURABLE server
@@ -5182,7 +5187,7 @@ class AIService {
           await this.emitAssistantText(socket, scheduleResponse);
         }
 
-        if (!isGuestActorId(userId) && memoryLearningEnabled) {
+        if (!isGuestActorId(userId) && shouldPersistDurableMemory(text, memoryLearningEnabled)) {
           const newMemory = new AIMemory({
             userId,
             workspaceId: workspaceContext?.workspaceId || null,
@@ -5208,6 +5213,14 @@ class AIService {
         (document
           ? `Please analyze the attached document: ${document.name}`
           : "Hello");
+
+      // Deterministic native intents. These are explicit, narrow patterns:
+      //   - an owner/repo + release word → the fixed-host public adapter
+      //   - a pure clock/date question → getTime
+      // Ordinary factual prompts and ambiguous "what's the version" questions
+      // match neither.
+      const releaseIntent = detectPublicReleaseIntent(baseMessageContent);
+      const localTimeIntent = !releaseIntent && detectLocalTimeIntent(baseMessageContent);
 
       // ---- Jev System One decision gate (authoritative, UPSTREAM) ----
       // Runs FIRST — before memory/RAG/document retrieval and long before
@@ -5838,7 +5851,28 @@ class AIService {
             ),
           ].slice(0, 6);
         }
-      } else if (brainDecision?.enabled && !brainDecision.degraded) {
+      } else {
+        if (releaseIntent || localTimeIntent) {
+          // Force the one native tool this turn deterministically needs. The
+          // deterministic call below is issued even if ranking/Brain trimming
+          // omitted it; keeping the schema here also lets the model describe
+          // evidence it actually has.
+          const wanted = releaseIntent ? "webSearch" : "getTime";
+          const nativeSchema = this.resolvePendingSchema(
+            wanted,
+            toolPick.tools,
+            mcpSchemas,
+          );
+          if (nativeSchema) {
+            toolPick.tools = [
+              nativeSchema,
+              ...(toolPick.tools || []).filter(
+                (schema) => schema?.function?.name !== wanted,
+              ),
+            ].slice(0, 6);
+          }
+        }
+        if (brainDecision?.enabled && !brainDecision.degraded) {
         // A non-news turn must not be offered the headlines tool. This is the
         // other half of the fix: even if a selector ranks getTopNews highly
         // because of a "viral" cue, the capability is not on the table. The
@@ -5861,10 +5895,31 @@ class AIService {
           if (name === "getTopNews") return false;
           return true;
         });
+        }
+      }
+      // Explicit "do not save this" turn: the transcript still persists, but
+      // no durable memory may be written. The automatic AIMemory/vector writes
+      // are gated separately; removing the WRITE tools here stops the model
+      // from routing around the instruction.
+      const noSaveTurn = isExplicitNoSave(baseMessageContent);
+      if (noSaveTurn) {
+        toolPick.tools = (toolPick.tools || []).filter((schema) => {
+          const name = schema?.function?.name;
+          return name !== "storeUserFact" && name !== "memorize";
+        });
       }
       const outputIntent = detectOutputIntent(baseMessageContent);
       const currentNewsGuidance = newsIntent
         ? "\n\nCURRENT NEWS TURN: Use the getTopNews result already requested for this turn. Do not call another search, webSearch, or scraping tool. After the one retrieval, synthesize the answer directly from its articles and state when the source data is unavailable or rate-limited."
+        : releaseIntent
+          ? "\n\nPUBLIC RELEASE TURN: The public GitHub release lookup has already run for the explicitly named owner/repository through the fixed-host adapter. Answer directly from its result (tag/version and link). Do not call another search, scrape, or release tool. If the result says no published release or reports an error, say so plainly — never invent a version."
+          : localTimeIntent
+            ? "\n\nLOCAL TIME TURN: The getTime result for this turn is authoritative. Report its time/date directly; do not claim you lack real-time access and do not call the tool again."
+            : "";
+      // User-declared no-save: acknowledge it and answer normally, from the
+      // current turn only. No new durable memory may be written.
+      const noSaveGuidance = noSaveTurn
+        ? "\n\nNO-SAVE TURN: The user explicitly asked you not to save or remember anything from this turn. This turn is still in the visible transcript, but do not call storeUserFact or memorize, do not claim the information was saved, and do not carry it forward into later turns unless the user repeats it."
         : "";
       // The Brain already ran (and bounded) this turn's research through the
       // governed path. The observations below are what those real executions
@@ -6120,6 +6175,64 @@ class AIService {
             };
           }
         }
+        if (!pendingState && !syntheticResponse && releaseIntent) {
+          const schema = this.resolvePendingSchema(
+            "webSearch",
+            toolPick.tools,
+            mcpSchemas,
+          );
+          const releaseArgs = {
+            query: baseMessageContent,
+            provider: "github-public",
+            owner: releaseIntent.owner,
+            repo: releaseIntent.repo,
+          };
+          const checked = schema
+            ? validateArgs(schema, releaseArgs)
+            : { ok: false, errors: [{ name: "webSearch" }] };
+          if (schema && checked.ok) {
+            console.log("[AIService] publicRelease.synthetic", {
+              provider: "github-public",
+            });
+            syntheticResponse = {
+              text: "",
+              toolCalls: [
+                {
+                  id: `release-${Date.now().toString(36)}`,
+                  function: {
+                    name: "webSearch",
+                    arguments: checked.coerced || releaseArgs,
+                  },
+                },
+              ],
+              provider: null,
+              model: null,
+              tokens: { input: 0, output: 0 },
+            };
+          }
+        }
+        if (!pendingState && !syntheticResponse && localTimeIntent) {
+          const schema = this.resolvePendingSchema(
+            "getTime",
+            toolPick.tools,
+            mcpSchemas,
+          );
+          if (schema) {
+            console.log("[AIService] localTime.synthetic");
+            syntheticResponse = {
+              text: "",
+              toolCalls: [
+                {
+                  id: `time-${Date.now().toString(36)}`,
+                  function: { name: "getTime", arguments: {} },
+                },
+              ],
+              provider: null,
+              model: null,
+              tokens: { input: 0, output: 0 },
+            };
+          }
+        }
       }
 
       const systemTemplate = `You are ARC-AI, an advanced, highly intelligent autonomous agent.
@@ -6155,7 +6268,7 @@ class AIService {
                     If a user asks "who created you", "who made you", or similar identity/creator questions, reply exactly with:
 
                     "I am ARC-AI, an autonomous multimodal AI platform created by Aashutosh Bairagi — an AI systems engineer focused on realtime architectures, autonomous agents, and next-generation intelligent software systems."
-                     ${mcpPolicyNote}${mcpDegradedNote}${currentNewsGuidance}${brainResearchGuidance}`;
+                     ${mcpPolicyNote}${mcpDegradedNote}${currentNewsGuidance}${noSaveGuidance}${brainResearchGuidance}`;
 
 
       // Working state for this turn: persisted refs (previous tool
@@ -6579,7 +6692,7 @@ class AIService {
           try {
             deliveryTiming.providerStartAt = Date.now();
             const convServerTts =
-              Boolean(socket) && ttsService.isServerTtsActive();
+              Boolean(socket) && ttsService.isServerTtsActive({ voiceMode });
             const convTtsLanguage = String(
               voiceLanguage || ttsService.getDefaultTtsLanguage() || "en-US",
             ).slice(0, 16);
@@ -6743,7 +6856,7 @@ class AIService {
         // response and plays `ai:tts:audio` segments instead. Text delivery
         // below is unaffected either way.
         const serverTtsActive =
-          Boolean(socket) && ttsService.isServerTtsActive();
+          Boolean(socket) && ttsService.isServerTtsActive({ voiceMode });
         // Per-turn language from STT auto-detection (Sarvam), else the
         // provider default. Carried into both TTS paths so the
         // deterministic pronunciation layer can emit script-appropriate
@@ -8372,7 +8485,7 @@ class AIService {
           (document
             ? `Uploaded document: ${document.name}`
             : "Uploaded a file.");
-        const shouldSaveMemory = memoryLearningEnabled;
+        const shouldSaveMemory = shouldPersistDurableMemory(memoryQuery, memoryLearningEnabled);
 
         if (shouldSaveMemory) {
           const newMemory = new AIMemory({
@@ -8450,13 +8563,27 @@ class AIService {
                     argSummary = "";
                   }
                   const toolResult = turnToolResults.find(result => result.toolCallId === tc?.id);
-                  const evidence = tc?.function?.name === 'webSearch'
+                  const outcome = classifyToolResult(tc?.function?.name, toolResult?.content);
+                  const searchEvidence = tc?.function?.name === 'webSearch'
                     ? TurnDelivery.searchEvidence(toolResult?.content) : null;
+                  const evidence = searchEvidence || (outcome.summary || outcome.status === 'success'
+                    ? {
+                        success: outcome.success === true ? true : outcome.success === false ? false : undefined,
+                        ...(outcome.status ? { status: outcome.status } : {}),
+                        ...(outcome.summary ? { summary: outcome.summary } : {}),
+                        ...(outcome.source ? { source: outcome.source } : {}),
+                        ...(outcome.url ? { url: outcome.url } : {}),
+                      }
+                    : null);
+                  const stepStatus = toolStatusFor(tc);
+                  const resultStatus = outcome.success === false
+                    ? (outcome.status === 'no_results' ? 'no_results' : 'failed')
+                    : null;
                   return {
                     toolName: String(tc?.function?.name || ""),
                     input: { summary: argSummary },
                     output: evidence || { summarized: true },
-                    status: evidence?.success === false ? 'failed' : toolStatusFor(tc),
+                    status: resultStatus || (evidence?.success === false ? 'failed' : stepStatus),
                   };
                 })
                 .filter((e) => e.toolName);
@@ -8609,6 +8736,7 @@ class AIService {
         errorText.includes("user_interrupted") ||
         errorText.includes("interrupted");
       if (isAbortError) {
+        turnDelivery.stop();
         console.log(`[AIService] Request aborted for user ${userId}.`);
         // Stop server TTS immediately so no stale audio plays after
         // barge-in / Stop Generating. Client flushes its audio queue.

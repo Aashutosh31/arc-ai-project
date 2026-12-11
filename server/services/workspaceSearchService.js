@@ -90,6 +90,7 @@ const searchConversations = async (userId, query, limit = 5, workspaceId = null)
     results.push({
       type: 'conversation',
       source: 'keyword',
+      kindLabel: 'Chat',
       id: String(conversation._id),
       conversationId: String(conversation._id),
       title,
@@ -123,6 +124,7 @@ const searchMessages = async (userId, query, limit = 10, workspaceId = null) => 
   return messages.map((message) => ({
     type: 'message',
     source: 'keyword',
+    kindLabel: 'Chat history',
     id: String(message._id),
     messageId: String(message._id),
     conversationId: String(message.conversationId),
@@ -150,6 +152,7 @@ const searchStructuredMemory = async (userId, query, limit = 8, workspaceId = nu
   const factResults = facts.map((fact) => ({
     type: 'userFact',
     source: 'keyword',
+    kindLabel: 'Saved fact',
     id: String(fact._id),
     memoryId: String(fact._id),
     snippet: fact.fact,
@@ -165,6 +168,7 @@ const searchStructuredMemory = async (userId, query, limit = 8, workspaceId = nu
   const memoryResults = memories.map((memory) => ({
     type: 'semanticMemory',
     source: 'keyword',
+    kindLabel: memory.layer === 'episodic' ? 'Conversation memory' : 'Semantic memory',
     id: String(memory._id),
     memoryId: String(memory._id),
     snippet: memory.summary || memory.query || memory.response,
@@ -195,20 +199,34 @@ const searchSemanticVectors = async (userId, query, signal = null, limit = 8, wo
   });
 
   const matches = response?.matches || [];
-  return matches.map((match) => ({
-    type: match.metadata?.kind === 'message' ? 'message' : match.metadata?.kind === 'conversation' ? 'conversation' : match.metadata?.kind === 'userFact' ? 'userFact' : 'semanticMemory',
-    source: 'semantic',
-    id: String(match.id),
-    conversationId: match.metadata?.conversationId || null,
-    messageId: match.metadata?.messageId || null,
-    memoryId: match.metadata?.memoryId || null,
-    title: match.metadata?.title || null,
-    snippet: match.metadata?.text || '',
-    timestamp: match.metadata?.timestamp || null,
-    layer: match.metadata?.layer || null,
-    score: Number(match.score || 0),
-    metadata: match.metadata || {}
-  }));
+  return matches.map((match) => {
+    const kind = match.metadata?.kind;
+    const layer = match.metadata?.layer || null;
+    const kindLabel = kind === 'message'
+      ? 'Chat history'
+      : kind === 'conversation'
+        ? 'Chat'
+        : kind === 'userFact'
+          ? 'Saved fact'
+          : layer === 'episodic'
+            ? 'Conversation memory'
+            : 'Semantic memory';
+    return {
+      type: kind === 'message' ? 'message' : kind === 'conversation' ? 'conversation' : kind === 'userFact' ? 'userFact' : 'semanticMemory',
+      source: 'semantic',
+      kindLabel,
+      id: String(match.id),
+      conversationId: match.metadata?.conversationId || null,
+      messageId: match.metadata?.messageId || null,
+      memoryId: match.metadata?.memoryId || null,
+      title: match.metadata?.title || null,
+      snippet: match.metadata?.text || '',
+      timestamp: match.metadata?.timestamp || null,
+      layer,
+      score: Number(match.score || 0),
+      metadata: match.metadata || {}
+    };
+  });
 };
 
 const dedupeAndRank = (items) => {

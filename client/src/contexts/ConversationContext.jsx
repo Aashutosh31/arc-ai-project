@@ -25,7 +25,7 @@ export const useConversation = () => {
 };
 
 export const ConversationProvider = ({ children }) => {
-  const { activateConversation } = useChat();
+  const { activateConversation, clearMessages } = useChat();
   const { socket, authInfo } = useContext(SocketContext) || {};
   const { activeWorkspaceId, workspaceRevision } = useWorkspace();
   const [conversations, setConversations] = useState([]);
@@ -80,6 +80,15 @@ export const ConversationProvider = ({ children }) => {
 
   // Create new conversation
   const createNewConversation = useCallback(async (title = 'New Conversation') => {
+    // Clear the visible transcript BEFORE the network round-trip. Both New
+    // Chat entry points used to show the old thread until the POST resolved.
+    // The transcript scope also advances here, so late history/stream events
+    // from the previous thread can no longer land in the new one.
+    const previousId = activeConversationIdRef.current;
+    clearMessages();
+    activateConversation(null);
+    setActiveConversationId(null);
+    activeConversationIdRef.current = null;
     try {
       const response = await authFetch(`${API_URL}/api/conversations`, {
         method: 'POST',
@@ -96,11 +105,19 @@ export const ConversationProvider = ({ children }) => {
       setActiveConversationRevision((value) => value + 1);
       return newConv;
     } catch (err) {
+      // Creation failed: restore the previous thread instead of leaving the
+      // user on a silently empty screen.
+      if (previousId) {
+        activateConversation(previousId);
+        setActiveConversationId(previousId);
+        activeConversationIdRef.current = previousId;
+        setActiveConversationRevision((value) => value + 1);
+      }
       console.error('Error creating conversation:', err);
       setConversationError(err.message);
       throw err;
     }
-  }, [activeWorkspaceId, activateConversation]);
+  }, [activeWorkspaceId, activateConversation, clearMessages]);
 
   const ensureConversationReady = useCallback(async () => {
     if (activeConversationId) {

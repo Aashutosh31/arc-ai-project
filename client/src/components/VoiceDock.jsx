@@ -216,7 +216,7 @@ const VoiceDock = ({ onClose, activateSignal }) => {
   const { activeConversationId, ensureConversationReady } = useConversation();
   // Voice Runtime 2.0 channel binder: gesture activation, barge-in, and the
   // "Enable voice" signal when autoplay policy blocks the AudioContext.
-  const { audioBlocked, telemetry, ensureAudioFromGesture, interruptVoice } = useVoiceTtsChannel(socket);
+  const { audioBlocked, telemetry, ensureAudioFromGesture, interruptVoice, ttsMode: voiceTtsMode } = useVoiceTtsChannel(socket);
   const [showVoiceDetail, setShowVoiceDetail] = useState(false);
 
   const handleFinalCommand = (transcript, meta = {}) => {
@@ -228,9 +228,9 @@ const VoiceDock = ({ onClose, activateSignal }) => {
       (async () => {
         try {
           const cid = await ensureConversationReady?.('New Conversation');
-          sendCommand(transcript, frame, null, cid || activeConversationId, voiceLanguage);
+          sendCommand(transcript, frame, null, cid || activeConversationId, voiceLanguage, true);
         } catch {
-          sendCommand(transcript, frame, null, null, voiceLanguage);
+          sendCommand(transcript, frame, null, null, voiceLanguage, true);
         }
       })();
     }
@@ -262,6 +262,17 @@ const VoiceDock = ({ onClose, activateSignal }) => {
     // Intentionally not in deps: signal edge only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activateSignal]);
+
+  // Chat switch during a spoken reply: the audio belongs to the previous
+  // thread. Discard it instead of letting it play into the new one.
+  const speechConversationRef = useRef(activeConversationId);
+  useEffect(() => {
+    if (speechConversationRef.current === activeConversationId) return;
+    speechConversationRef.current = activeConversationId;
+    if (isVoiceModeActive) interruptVoice();
+    // Only the conversation boundary should trigger this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeConversationId]);
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -335,6 +346,11 @@ const VoiceDock = ({ onClose, activateSignal }) => {
                 🔊 Enable voice
               </MuteButton>
             </ExpandedRow>
+          )}
+          {voiceTtsMode === 'fallback-browser' && (
+            <Transcript style={{ fontSize: 11, color: 'var(--foreground-subtle)' }}>
+              Spoken replies are off in this deployment. Voice input still works; answers stay on screen.
+            </Transcript>
           )}
         </ExpandedCard>
       </Dock>
