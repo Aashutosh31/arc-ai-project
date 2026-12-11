@@ -27,7 +27,7 @@ const WorkspaceContextManager = require("./WorkspaceContextManager");
 const { loadMemoryCandidates, loadFactCandidates } = require("./memoryRetrievalService");
 const { shouldPersistDurableMemory, isExplicitNoSave } = require("../lib/memoryPolicy");
 const { detectPublicReleaseIntent } = require("../lib/publicReleaseIntent");
-const { detectPublicGithubProfileIntent } = require("../lib/publicGithubProfileIntent");
+const { detectPublicGithubProfileIntent, isExistingProfileBioQuestion, requestsExistingProfileResult, profileReply } = require("../lib/publicGithubProfileIntent");
 const { correctPublicGithubToolArgs } = require("../lib/publicGithubToolArgs");
 const { detectLocalTimeIntent } = require("../lib/localTimeIntent");
 const { classifyToolResult } = require("../lib/toolOutcome");
@@ -816,6 +816,8 @@ const AGENSI_SKILL_SYSTEM_PROMPT = [
 ].join(" ");
 
 class AIService {
+  guestProfileResults = new WeakMap();
+
   constructor() {
     this.llmRouter = new LLMRouter();
     this.streamingRuntime = new StreamingRuntime();
@@ -5229,6 +5231,32 @@ class AIService {
       const releaseIntent = detectPublicReleaseIntent(baseMessageContent);
       const githubProfileIntent = !releaseIntent && detectPublicGithubProfileIntent(baseMessageContent);
       const localTimeIntent = !releaseIntent && !githubProfileIntent && detectLocalTimeIntent(baseMessageContent);
+      const reuseProfileResult = requestsExistingProfileResult(baseMessageContent);
+      if (!releaseIntent && (!githubProfileIntent?.owner || reuseProfileResult) && isExistingProfileBioQuestion(baseMessageContent)) {
+        let evidence;
+        if (isGuest && socket) {
+          const previous = this.guestProfileResults.get(socket);
+          if (previous?.actorId === userId) evidence = previous.evidence;
+        } else if (conversationId && await isConversationOwned(userId, conversationId)) {
+          const profileCall = { toolName: 'webSearch', 'output.resource': 'profile', 'output.provider': 'github-public' };
+          const previous = await Message.findOne({ conversationId, role: 'ai', toolCalls: { $elemMatch: profileCall } })
+            .sort({ createdAt: -1, _id: -1 })
+            .select({ toolCalls: { $elemMatch: profileCall } })
+            .lean();
+          evidence = previous?.toolCalls?.[0]?.output;
+        }
+        if (githubProfileIntent?.owner && evidence?.owner?.toLowerCase() !== githubProfileIntent.owner.toLowerCase()) {
+          evidence = undefined;
+        }
+        if (evidence || reuseProfileResult) {
+          const answer = profileReply(evidence, { bioOnly: true });
+          if (!controller.signal.aborted) {
+            if (socket) await this.streamingRuntime.emitText(socket, answer, controller.signal);
+            if (!controller.signal.aborted && !socket?.isInterrupted) await persistEarlyResponse(answer);
+          }
+          return answer;
+        }
+      }
       if (githubProfileIntent && !githubProfileIntent.owner) {
         const ask = "Which GitHub username should I look up? I can read public profile details without a repository name.";
         if (socket && !socket.isInterrupted) await this.emitAssistantText(socket, ask);
@@ -8416,11 +8444,19 @@ class AIService {
             /* working state is advisory */
           }
 
-          const finalGeneration = await makeContinuationGeneration({
-            assistantMessage: assistantToolMessage,
-            toolResults: providerToolResults,
-            forceTextOnly: Boolean(newsIntent),
-          });
+          const profileEvidence = providerToolResults.length === 1 && providerToolResults[0].name === 'webSearch'
+            ? TurnDelivery.searchEvidence(providerToolResults[0].content) : null;
+          const resolvedProfile = profileEvidence?.resource === 'profile' ? profileEvidence : null;
+          if (resolvedProfile && isGuest && socket && !controller.signal.aborted) {
+            this.guestProfileResults.set(socket, { actorId: userId, evidence: resolvedProfile });
+          }
+          const finalGeneration = resolvedProfile
+            ? { stream: (async function* () { yield { text: profileReply(resolvedProfile) }; })() }
+            : await makeContinuationGeneration({
+              assistantMessage: assistantToolMessage,
+              toolResults: providerToolResults,
+              forceTextOnly: Boolean(newsIntent),
+            });
 
           const quickStreamOnChunk =
             ttsBuffer || voiceStreamer

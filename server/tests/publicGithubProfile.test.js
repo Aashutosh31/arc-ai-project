@@ -46,3 +46,73 @@ test('GitHub follow-up stays grounded in prior profile evidence', () => {
   assert.ok(grounded.some(message => message.role === 'tool' && message.content.includes('"publicRepos":8')));
   assert.ok(grounded.some(message => message.role === 'user' && message.content.includes('How many repositories')));
 });
+
+for (const status of [200, 429]) {
+  test(`profile and existing-result bio turns use one GitHub fetch (HTTP ${status})`, async (t) => {
+    const AIService = require('../services/AIService');
+    const User = require('../models/User');
+    const Message = require('../models/Message');
+    const Conversation = require('../models/Conversation');
+    const TaskExecutor = require('../services/TaskExecutor');
+    const socket = { id: 'profile-fixture', emit() {}, on() {}, off() {}, isInterrupted: false };
+    let fetches = 0;
+    const actor = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+    const thread = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+    const savedMessages = [];
+    const query = (value) => ({ select() { return this; }, sort() { return this; }, limit() { return this; },
+      lean: async () => value, then(resolve) { return Promise.resolve(value).then(resolve); } });
+    t.mock.method(require('../models/AIMemory'), 'find', () => query([]));
+    t.mock.method(require('../models/UserFact'), 'find', () => query([]));
+    t.mock.method(require('../services/WorkspaceContextManager'), 'getActiveContext', async () => ({ items: [] }));
+    t.mock.method(Message, 'find', () => query([]));
+    t.mock.method(User, 'findOneAndUpdate', async () => ({ creditsRemaining: 10 }));
+    t.mock.method(User, 'findById', () => query({ preferences: { memoryLearningEnabled: false } }));
+    t.mock.method(Conversation, 'findOne', filter => query(filter.userId === actor && String(filter._id) === thread ? { _id: thread } : null));
+    t.mock.method(Conversation, 'findOneAndUpdate', async () => null);
+    t.mock.method(Message, 'create', async doc => {
+      const saved = { ...doc, _id: String(savedMessages.length + 1) };
+      savedMessages.push(saved);
+      return saved;
+    });
+    t.mock.method(Message, 'findByIdAndUpdate', async () => null);
+    t.mock.method(Message, 'findOne', filter => {
+      assert.equal(String(filter.conversationId), thread);
+      assert.equal(filter.toolCalls.$elemMatch['output.resource'], 'profile');
+      return query(savedMessages.find(doc => doc.toolCalls?.some(call => call.output.resource === 'profile')));
+    });
+    t.mock.method(require('../controllers/conversationController'), 'generateConversationTitle', async () => {});
+    t.mock.method(AIService, 'loadRecentTurns', async () => []);
+    t.mock.method(AIService, 'refreshWorkingStateFromResults', async () => {});
+    t.mock.method(AIService.workspaceRuntime, 'resolveWorkspace', async () => null);
+    t.mock.method(AIService.llmRouter, 'generate', async () => assert.fail('Profile evidence should not need model synthesis'));
+    t.mock.method(TaskExecutor, 'executeTool', async (name, args) => {
+      assert.equal(name, 'webSearch');
+      return webSearch.execute(args, {
+        fetcher: async url => {
+          fetches++;
+          assert.equal(url, 'https://api.github.com/users/octocat');
+          return response({ type: 'User', login: 'octocat', bio: 'Fixture bio' }, status);
+        },
+      });
+    });
+
+    const first = await AIService.processQuery(actor, 'Show the GitHub profile for @octocat', socket, null, null, thread);
+    const second = await AIService.processQuery(actor, 'What bio did that profile show? Use only the existing result', { ...socket, id: 'reconnected' }, null, null, thread);
+    const named = await AIService.processQuery(actor, 'What bio did the GitHub profile for @octocat show? Use only the existing result', socket, null, null, thread);
+    assert.equal(named, second);
+    assert.equal(fetches, 1);
+    const saved = savedMessages.find(doc => doc.toolCalls?.length)?.toolCalls[0].output;
+    assert.equal(saved.owner, 'octocat');
+    if (status === 429) {
+      assert.equal(saved.status, 'rate_limit');
+      assert.equal(saved.url, undefined);
+      assert.match(first, /rate-limited.*couldn’t verify.*formed from the supplied username.*unverified: https:\/\/github\.com\/octocat/s);
+      assert.match(second, /I couldn’t verify the bio/);
+      assert.doesNotMatch(second, /username|no bio/i);
+    } else {
+      assert.equal(saved.profile.bio, 'Fixture bio');
+      assert.match(first, /I verified.*Fixture bio/s);
+      assert.match(second, /Fixture bio/);
+    }
+  });
+}

@@ -1,4 +1,5 @@
 const github = require('../lib/publicGithubRelease');
+const { SAFE_OWNER } = require('../lib/publicGithubProfileIntent');
 const result = (provider, status, extra = {}) => ({ success: status === 'completed' || status === 'no_results',
   provider, status, ...extra });
 module.exports = {
@@ -19,6 +20,7 @@ module.exports = {
     const inferredRepo = selection ? { owner: selection[1], repo: selection[2] } : null;
     const releaseQuestion = args?.resource === 'release' || /\b(release|version|tag|latest)\b/i.test(query);
     const provider = args?.provider || ((args?.owner || args?.repo || profileIntent || releaseQuestion) ? 'github-public' : 'wikipedia');
+    let profileTarget;
     try {
       if (!query) return result(provider, 'invalid_query', { error: 'A query is required.' });
       if (args.provider && !['github-public', 'wikipedia'].includes(args.provider))
@@ -30,9 +32,11 @@ module.exports = {
         if (!owner) return result(provider, profileLookup ? 'username_required' : 'repository_required', { error: profileLookup ? 'Specify the GitHub username to look up.' : 'Specify the public GitHub owner/repository.' });
         if (profileLookup) {
           if (repo) return result(provider, 'invalid_profile_arguments', { error: 'A GitHub profile lookup takes an owner only; omit the repository.' });
+          if (!SAFE_OWNER.test(owner)) return result(provider, 'invalid_profile', { error: 'Specify a valid GitHub username.' });
+          profileTarget = { resource: 'profile', owner };
           const profile = await github.lookupProfile({ owner }, { signal: context.signal, fetcher: context.fetcher || fetch });
           const summary = [profile.name, profile.bio, profile.publicRepos == null ? null : `${profile.publicRepos} public repositories`, profile.followers == null ? null : `${profile.followers} followers`, profile.createdAt ? `joined ${profile.createdAt.slice(0, 10)}` : null].filter(Boolean).join(' · ');
-          return result(provider, 'completed', { resource: 'profile', title: `GitHub profile: ${profile.login}`, source: 'GitHub', url: profile.url, summary, profile });
+          return result(provider, 'completed', { ...profileTarget, title: `GitHub profile: ${profile.login}`, source: 'GitHub', url: profile.url, summary, profile });
         }
         if (!repo) return result(provider, 'repository_required', { error: 'Specify the public GitHub owner/repository.' });
         if (repo === null) return result(provider, 'invalid_repository', { error: 'Repository must be a name or omitted for a profile.' });
@@ -58,6 +62,9 @@ module.exports = {
         : ['no_results', 'rate_limit', 'invalid_repository', 'public_repository_required', 'invalid_profile', 'repository_required', 'username_required'].includes(error.code) ? error.code : 'provider_error';
       // Only allowlisted metadata: never query, raw exception, response body, credentials or URLs.
       console.warn('[Lookup]', { provider, status, httpStatus: Number.isInteger(error.status) ? error.status : null });
+      if (profileTarget) return { ...result(provider, status, profileTarget), success: false,
+        error: status === 'rate_limit' ? 'GitHub rate-limited the profile lookup.' : 'GitHub profile could not be verified.',
+        retryable: false };
       return result(provider, status, status === 'no_results'
         ? { source: 'GitHub Releases', summary: 'No public repository or release found.' }
         : { error: `Lookup ${status}.`, retryable: ['timeout', 'rate_limit', 'provider_error'].includes(status) });

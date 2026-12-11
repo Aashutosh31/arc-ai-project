@@ -152,18 +152,6 @@ class AppRecoveryBoundary extends React.Component {
   }
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('vite:preloadError', (event) => {
-    event.preventDefault();
-    try {
-      if (!sessionStorage.getItem(CHUNK_RECOVERY_KEY)) {
-        sessionStorage.setItem(CHUNK_RECOVERY_KEY, '1');
-        window.location.reload();
-      }
-    } catch { /* visible boundary handles the failure */ }
-  });
-}
-
 const App = () => {
   return (
     <Router>

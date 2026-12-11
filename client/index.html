@@ -46,6 +46,8 @@
     <meta name="twitter:image:alt" content="ARC·AI — Autonomous Real-Time Conversational AI" />
 
     <style>
+      #startup-recovery { margin: 15vh auto; max-width: 28rem; padding: 1rem; font: 1rem system-ui; }
+      #root:not(:empty) + #startup-recovery { display: none; }
       .sr-only {
         position: absolute;
         width: 1px;
@@ -58,6 +60,21 @@
         border: 0;
       }
     </style>
+    <script>
+      // Install before Vite's module entry, even when its dependency graph fails.
+      window.addEventListener('error', event => {
+        if (event.target?.tagName !== 'SCRIPT' || event.target.type !== 'module') return;
+        const show = () => { document.getElementById('startup-recovery').hidden = false; };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show, { once: true });
+        else show();
+        const key = 'arc.chunk-recovery-attempted';
+        try {
+          if (sessionStorage.getItem(key)) return;
+          sessionStorage.setItem(key, '1');
+        } catch { return; }
+        location.reload();
+      }, true);
+    </script>
   </head>
   <body>
     <div class="sr-only">
@@ -68,6 +85,11 @@
   </p>
 </div>
     <div id="root"></div>
+    <section id="startup-recovery" role="alert" hidden>
+      <h1>ARC-AI could not load</h1>
+      <p>Reload the page to get the latest version.</p>
+      <button type="button" onclick="location.reload()">Reload ARC-AI</button>
+    </section>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
