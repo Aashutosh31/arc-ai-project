@@ -14,6 +14,29 @@ const check = response => {
     (status === 403 && (response.headers?.get('x-ratelimit-remaining') === '0' || response.headers?.get('retry-after')))
     ? 'rate_limit' : 'provider_error', status);
 };
+async function lookupProfile(selection, { fetcher = fetch, signal } = {}) {
+  const { owner } = validateRepository({ owner: selection?.owner, repo: 'profile' });
+  const timeout = AbortSignal.timeout(10000);
+  const response = await fetcher(`https://api.github.com/users/${encodeURIComponent(owner)}`, {
+    method: 'GET', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ARC-AI-public-profile' }
+  });
+  check(response);
+  const profile = await response.json();
+  if (profile.type !== 'User' || profile.login?.toLowerCase() !== owner.toLowerCase() || profile.site_admin === true)
+    throw fail('invalid_profile');
+  return {
+    login: String(profile.login).slice(0, 39),
+    name: typeof profile.name === 'string' ? profile.name.slice(0, 120) : null,
+    bio: typeof profile.bio === 'string' ? profile.bio.slice(0, 500) : null,
+    publicRepos: Number.isSafeInteger(profile.public_repos) ? profile.public_repos : null,
+    followers: Number.isSafeInteger(profile.followers) ? profile.followers : null,
+    following: Number.isSafeInteger(profile.following) ? profile.following : null,
+    createdAt: typeof profile.created_at === 'string' && !Number.isNaN(Date.parse(profile.created_at)) ? new Date(profile.created_at).toISOString() : null,
+    url: `https://github.com/${encodeURIComponent(profile.login)}`
+  };
+}
+
 async function lookup(selection, { fetcher = fetch, signal } = {}) {
   const { owner, repo } = validateRepository(selection);
   const base = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
@@ -32,4 +55,4 @@ async function lookup(selection, { fetcher = fetch, signal } = {}) {
   return { id: String(release.id), tag: release.tag_name,
     url: `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/tag/${encodeURIComponent(release.tag_name)}` };
 }
-module.exports = { lookup, validateRepository };
+module.exports = { lookup, lookupProfile, validateRepository };

@@ -1,5 +1,7 @@
 const providerRegistry = require('./providers');
 const StreamingRuntime = require('./StreamingRuntime');
+const guestProviderContext = require('../guestProviderContext');
+const { isGuestActorId, refundGuestCredit } = require('../../services/creditService');
 const {
   classifyProviderFailure,
   normalizeProviderError,
@@ -205,6 +207,24 @@ class LLMRouter {
       const error = new Error(`Selected provider '${providerOrder[0]?.id}' cannot handle request capabilities.`);
       error.statusCode = 400;
       throw error;
+    }
+
+    const actorId = guestProviderContext.getStore()?.actorId;
+    if (isGuestActorId(actorId)) {
+      let allowance;
+      try { allowance = await require('../guestUsageBudget').reserveGuestProviderRequest(); }
+      catch {
+        await refundGuestCredit(actorId).catch(() => {});
+        const unavailable = new Error('Guest chat is temporarily unavailable because the shared usage limit cannot be checked. Please try again later or sign in.');
+        unavailable.code = 'GUEST_BUDGET_UNAVAILABLE'; unavailable.statusCode = 503;
+        throw unavailable;
+      }
+      if (!allowance.allowed) {
+        await refundGuestCredit(actorId).catch(() => {});
+        const limited = new Error('Today’s shared guest AI limit has been reached. Please try again tomorrow or sign in.');
+        limited.code = 'GUEST_DAILY_LIMIT'; limited.statusCode = 429;
+        throw limited;
+      }
     }
 
     if (request.stream) {

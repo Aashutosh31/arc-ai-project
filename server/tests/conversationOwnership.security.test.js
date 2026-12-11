@@ -242,11 +242,8 @@ const installModelStubs = () => {
 };
 
 const installRuntimeStubs = () => {
-  patch(User, 'findById', async () => ({
-    _id: USER_B,
-    creditsRemaining: 1000,
-    save: async () => {},
-  }));
+  patch(User, 'findById', async () => ({ _id: USER_B, creditsRemaining: 1000, save: async () => {} }));
+  patch(User, 'findOneAndUpdate', async (_filter, update) => ({ creditsRemaining: 1000 + (update?.$inc?.creditsRemaining || 0) }));
   patch(AIService.workspaceRuntime, 'resolveWorkspace', async () => null);
   patch(ttsService, 'isServerTtsActive', () => false);
   patch(ttsService, 'getDefaultTtsLanguage', () => 'en-US');

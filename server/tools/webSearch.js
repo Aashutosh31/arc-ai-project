@@ -3,27 +3,40 @@ const result = (provider, status, extra = {}) => ({ success: status === 'complet
   provider, status, ...extra });
 module.exports = {
   schema: { type: 'function', function: { name: 'webSearch',
-    description: 'Read-only lookup: latest stable public GitHub release for an explicitly selected owner/repo, or Wikipedia article search. For a GitHub release request use provider github-public and the exact repository from the user/context; ask for owner/repo if unknown. Wikipedia is not general web search or a software release index. No broader search provider is configured.',
+    description: 'Read-only lookup. GitHub public profile: provider=github-public, resource=profile, owner only; omit repo and never send null. Latest stable repository release: provider=github-public, resource=release, owner and repo. Otherwise Wikipedia article search. Never use a guessed owner/repo. Wikipedia is not general web search. No broader provider is configured.',
     parameters: { type: 'object', properties: {
       query: { type: 'string', description: 'Topic or release question. Do not include credentials or private data.' },
       provider: { type: 'string', enum: ['github-public', 'wikipedia'] },
-      owner: { type: 'string', description: 'Explicitly selected GitHub repository owner.' },
-      repo: { type: 'string', description: 'Explicitly selected GitHub repository name, never a URL.' }
+      resource: { type: 'string', enum: ['profile', 'release'], description: 'GitHub resource. Profile requires owner only; release requires owner and repo.' },
+      owner: { type: 'string', description: 'Explicit GitHub username or repository owner.' },
+      repo: { type: 'string', description: 'Repository name for release lookup only; omit it for profiles. Omit for profiles; do not send null.' }
     }, required: ['query'] } } },
   execute: async (args, context = {}) => {
     const query = typeof args?.query === 'string' ? args.query.trim().slice(0, 1000) : '';
     // Also route legacy query-only calls when the question contains an explicit repository.
     const selection = query.match(/(?:https:\/\/github\.com\/|\b)([a-zA-Z0-9][a-zA-Z0-9-]{0,38})\/([a-zA-Z0-9_.-]{1,100})(?=\/|\s|$)/);
-    const releaseQuestion = /\b(release|version|github)\b/i.test(query);
-    const provider = args?.provider || ((args?.owner || args?.repo || releaseQuestion) ? 'github-public' : 'wikipedia');
+    const profileIntent = args?.resource === 'profile' || /\b(profile|user|account)\b/i.test(query);
+    const inferredRepo = selection ? { owner: selection[1], repo: selection[2] } : null;
+    const releaseQuestion = args?.resource === 'release' || /\b(release|version|tag|latest)\b/i.test(query);
+    const provider = args?.provider || ((args?.owner || args?.repo || profileIntent || releaseQuestion) ? 'github-public' : 'wikipedia');
     try {
       if (!query) return result(provider, 'invalid_query', { error: 'A query is required.' });
       if (args.provider && !['github-public', 'wikipedia'].includes(args.provider))
         return result(provider, 'invalid_provider', { error: 'Unsupported lookup provider.' });
       if (provider === 'github-public') {
-        const owner = args.owner || selection?.[1]; const repo = args.repo || selection?.[2];
-        if (!owner || !repo) return result(provider, 'repository_required', { error: 'Specify the public GitHub owner/repository; a project name alone is ambiguous.' });
-        const release = await github.lookup({ owner, repo }, { signal: context.signal });
+        const owner = typeof args.owner === 'string' ? args.owner.trim() : (inferredRepo?.owner || '');
+        const repo = typeof args.repo === 'string' ? args.repo.trim() : (args.repo == null ? (inferredRepo?.repo || '') : null);
+        const profileLookup = args.resource === 'profile' || (profileIntent && !releaseQuestion);
+        if (!owner) return result(provider, profileLookup ? 'username_required' : 'repository_required', { error: profileLookup ? 'Specify the GitHub username to look up.' : 'Specify the public GitHub owner/repository.' });
+        if (profileLookup) {
+          if (repo) return result(provider, 'invalid_profile_arguments', { error: 'A GitHub profile lookup takes an owner only; omit the repository.' });
+          const profile = await github.lookupProfile({ owner }, { signal: context.signal, fetcher: context.fetcher || fetch });
+          const summary = [profile.name, profile.bio, profile.publicRepos == null ? null : `${profile.publicRepos} public repositories`, profile.followers == null ? null : `${profile.followers} followers`, profile.createdAt ? `joined ${profile.createdAt.slice(0, 10)}` : null].filter(Boolean).join(' · ');
+          return result(provider, 'completed', { resource: 'profile', title: `GitHub profile: ${profile.login}`, source: 'GitHub', url: profile.url, summary, profile });
+        }
+        if (!repo) return result(provider, 'repository_required', { error: 'Specify the public GitHub owner/repository.' });
+        if (repo === null) return result(provider, 'invalid_repository', { error: 'Repository must be a name or omitted for a profile.' });
+        const release = await github.lookup({ owner, repo }, { signal: context.signal, fetcher: context.fetcher || fetch });
         if (release.id === 'none') return result(provider, 'no_results', { source: 'GitHub Releases', summary: 'No published stable release was found for the selected repository.' });
         return result(provider, 'completed', { title: `${owner}/${repo} ${release.tag}`, version: release.tag,
           source: 'GitHub Releases', url: release.url, summary: `Latest published stable release: ${release.tag}` });
@@ -42,7 +55,7 @@ module.exports = {
         url: `https://en.wikipedia.org/wiki/${encodeURIComponent(first.title)}` });
     } catch (error) {
       const status = context.signal?.aborted ? 'cancelled' : error?.name === 'TimeoutError' ? 'timeout'
-        : ['no_results', 'rate_limit', 'invalid_repository', 'public_repository_required'].includes(error.code) ? error.code : 'provider_error';
+        : ['no_results', 'rate_limit', 'invalid_repository', 'public_repository_required', 'invalid_profile', 'repository_required', 'username_required'].includes(error.code) ? error.code : 'provider_error';
       // Only allowlisted metadata: never query, raw exception, response body, credentials or URLs.
       console.warn('[Lookup]', { provider, status, httpStatus: Number.isInteger(error.status) ? error.status : null });
       return result(provider, status, status === 'no_results'

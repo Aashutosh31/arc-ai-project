@@ -32,8 +32,36 @@ export class TranscriptScope {
 
 // Keep local optimistic turns until their canonical ids arrive in history.
 export function reconcileLatest(history, current) {
-  const known = new Set(history.filter(m => m.id != null).map(m => String(m.id)));
-  return [...history, ...current.filter(m =>
-    (m.clientTurnId || m.id == null) && (m.id == null || !known.has(String(m.id)))
-  )];
+  const terminal = new Set(['completed', 'failed', 'cancelled']);
+  const byId = new Map();
+  const unkeyed = [];
+  for (const message of Array.isArray(history) ? history : []) {
+    if (!message) continue;
+    if (message.id == null) { unkeyed.push(message); continue; }
+    const key = String(message.id);
+    const existing = byId.get(key);
+    if (!existing) byId.set(key, { ...message, id: key });
+    else {
+      const status = terminal.has(existing.turnStatus) ? existing.turnStatus : message.turnStatus || existing.turnStatus;
+      byId.set(key, { ...existing, ...message, id: key, ...(status ? { turnStatus: status } : {}) });
+    }
+  }
+  const result = [...byId.values(), ...unkeyed];
+  for (const message of Array.isArray(current) ? current : []) {
+    if (!message) continue;
+    if (message.id != null) {
+      const key = String(message.id);
+      const persisted = byId.get(key);
+      if (persisted) {
+        const status = terminal.has(persisted.turnStatus) ? persisted.turnStatus : message.turnStatus || persisted.turnStatus;
+        const merged = { ...persisted, ...(status ? { turnStatus: status } : {}) };
+        const index = result.findIndex(item => item.id != null && String(item.id) === key);
+        if (index >= 0) result[index] = merged;
+        byId.set(key, merged);
+      } else if (message.clientTurnId) result.push(message);
+      continue;
+    }
+    if (message.clientTurnId) result.push(message);
+  }
+  return result;
 }

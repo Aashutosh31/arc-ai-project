@@ -39,10 +39,11 @@ module.exports.searchEvidence = (raw) => {
   return {
     success: result.success === true,
     ...(['completed', 'no_results', 'timeout', 'rate_limit', 'provider_error', 'repository_required', 'cancelled'].includes(result.status) ? { status: result.status } : {}),
-    ...(result.version ? { version: String(result.version).slice(0, 200) } : {}),
-    ...(typeof result.url === 'string' && /^https:\/\/(github\.com|en\.wikipedia\.org)\//.test(result.url) ? { url: result.url.slice(0, 1000) } : {}),
     ...(result.title ? { title: String(result.title).slice(0, 300) } : {}),
     ...(result.source ? { source: String(result.source).slice(0, 120) } : {}),
+    ...(result.version ? { version: String(result.version).slice(0, 120) } : {}),
+    ...(result.url && /^https:\/\/github\.com\//.test(String(result.url)) ? { url: String(result.url).slice(0, 500) } : {}),
+    ...(result.profile && typeof result.profile === 'object' ? { profile: { login: String(result.profile.login || '').slice(0, 39), name: String(result.profile.name || '').slice(0, 120), bio: String(result.profile.bio || '').slice(0, 500), publicRepos: Number.isSafeInteger(result.profile.publicRepos) ? result.profile.publicRepos : null, followers: Number.isSafeInteger(result.profile.followers) ? result.profile.followers : null, following: Number.isSafeInteger(result.profile.following) ? result.profile.following : null, createdAt: result.profile.createdAt || null } } : {}),
     ...(result.summary ? { summary: String(result.summary).slice(0, 1000) } : {}),
     ...(result.success === false ? { error: 'Lookup did not complete successfully.' } : {}),
   };

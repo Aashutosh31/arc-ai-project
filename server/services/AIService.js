@@ -6,7 +6,7 @@ const Message = require("../models/Message");
 const TaskExecutor = require("./TaskExecutor");
 const toolRegistry = require("../tools/index");
 const pdfExtract = require("pdf-extraction"); // 🚀 The modern, working package!
-const { consumeCredits, isGuestActorId, getActorRecord } = require("./creditService");
+const { consumeCredits, refundGuestCredit, isGuestActorId, getActorRecord } = require("./creditService");
 const {
   isConversationOwned,
   ownedConversationFilter,
@@ -27,6 +27,8 @@ const WorkspaceContextManager = require("./WorkspaceContextManager");
 const { loadMemoryCandidates, loadFactCandidates } = require("./memoryRetrievalService");
 const { shouldPersistDurableMemory, isExplicitNoSave } = require("../lib/memoryPolicy");
 const { detectPublicReleaseIntent } = require("../lib/publicReleaseIntent");
+const { detectPublicGithubProfileIntent } = require("../lib/publicGithubProfileIntent");
+const { correctPublicGithubToolArgs } = require("../lib/publicGithubToolArgs");
 const { detectLocalTimeIntent } = require("../lib/localTimeIntent");
 const { classifyToolResult } = require("../lib/toolOutcome");
 const TaskPlanner = require("./TaskPlanner");
@@ -82,6 +84,7 @@ const WorkspaceRuntimeManager = require("./WorkspaceRuntimeManager");
 const WorkspaceLogger = require("../lib/WorkspaceLogger");
 const ttsService = require("./ttsService");
 const { createTtsModeAnnouncer } = require("../lib/capabilities/ttsModeAnnouncer");
+const guestProviderContext = require('../lib/guestProviderContext');
 
 // This is the single, deliberately cheap gate in front of MCP discovery.
 // Discovery may reconnect servers and materialize a large schema inventory, so
@@ -4777,7 +4780,11 @@ class AIService {
     return `Meeting "${scheduleResult.title}" successfully scheduled for ${scheduleResult.start} to ${scheduleResult.end}.`;
   }
 
-  async processQuery(
+  processQuery(...args) {
+    return guestProviderContext.run({ actorId: args[0] }, () => this._processQuery(...args));
+  }
+
+  async _processQuery(
     userId,
     text,
     socket = null,
@@ -5220,7 +5227,14 @@ class AIService {
       // Ordinary factual prompts and ambiguous "what's the version" questions
       // match neither.
       const releaseIntent = detectPublicReleaseIntent(baseMessageContent);
-      const localTimeIntent = !releaseIntent && detectLocalTimeIntent(baseMessageContent);
+      const githubProfileIntent = !releaseIntent && detectPublicGithubProfileIntent(baseMessageContent);
+      const localTimeIntent = !releaseIntent && !githubProfileIntent && detectLocalTimeIntent(baseMessageContent);
+      if (githubProfileIntent && !githubProfileIntent.owner) {
+        const ask = "Which GitHub username should I look up? I can read public profile details without a repository name.";
+        if (socket && !socket.isInterrupted) await this.emitAssistantText(socket, ask);
+        await persistEarlyResponse(ask);
+        return ask;
+      }
 
       // ---- Jev System One decision gate (authoritative, UPSTREAM) ----
       // Runs FIRST — before memory/RAG/document retrieval and long before
@@ -5852,12 +5866,12 @@ class AIService {
           ].slice(0, 6);
         }
       } else {
-        if (releaseIntent || localTimeIntent) {
+        if (releaseIntent || githubProfileIntent || localTimeIntent) {
           // Force the one native tool this turn deterministically needs. The
           // deterministic call below is issued even if ranking/Brain trimming
           // omitted it; keeping the schema here also lets the model describe
           // evidence it actually has.
-          const wanted = releaseIntent ? "webSearch" : "getTime";
+          const wanted = releaseIntent || githubProfileIntent ? "webSearch" : "getTime";
           const nativeSchema = this.resolvePendingSchema(
             wanted,
             toolPick.tools,
@@ -5911,8 +5925,10 @@ class AIService {
       const outputIntent = detectOutputIntent(baseMessageContent);
       const currentNewsGuidance = newsIntent
         ? "\n\nCURRENT NEWS TURN: Use the getTopNews result already requested for this turn. Do not call another search, webSearch, or scraping tool. After the one retrieval, synthesize the answer directly from its articles and state when the source data is unavailable or rate-limited."
-        : releaseIntent
-          ? "\n\nPUBLIC RELEASE TURN: The public GitHub release lookup has already run for the explicitly named owner/repository through the fixed-host adapter. Answer directly from its result (tag/version and link). Do not call another search, scrape, or release tool. If the result says no published release or reports an error, say so plainly — never invent a version."
+        : (releaseIntent || githubProfileIntent)
+          ? githubProfileIntent
+            ? "\n\nPUBLIC GITHUB PROFILE TURN: The public GitHub profile lookup has already run for the explicitly named username. Answer only from its public profile result and cite the GitHub profile link. Do not request a repository or call another lookup."
+            : "\n\nPUBLIC GITHUB RELEASE TURN: The release lookup has already run for the explicitly named owner/repository. Answer from its tag/version and source link. Do not call another search. If it says no release or reports an error, say so plainly — never invent a version."
           : localTimeIntent
             ? "\n\nLOCAL TIME TURN: The getTime result for this turn is authoritative. Report its time/date directly; do not claim you lack real-time access and do not call the tool again."
             : "";
@@ -6210,6 +6226,12 @@ class AIService {
               tokens: { input: 0, output: 0 },
             };
           }
+        }
+        if (!pendingState && !syntheticResponse && githubProfileIntent?.owner) {
+          const schema = this.resolvePendingSchema("webSearch", toolPick.tools, mcpSchemas);
+          const profileArgs = { query: baseMessageContent, provider: "github-public", resource: "profile", owner: githubProfileIntent.owner };
+          const checked = schema ? validateArgs(schema, profileArgs) : { ok: false };
+          if (schema && checked.ok) syntheticResponse = { text: "", toolCalls: [{ id: `github-profile-${Date.now().toString(36)}`, function: { name: "webSearch", arguments: checked.coerced || profileArgs } }], provider: null, model: null, tokens: { input: 0, output: 0 } };
         }
         if (!pendingState && !syntheticResponse && localTimeIntent) {
           const schema = this.resolvePendingSchema(
@@ -8237,10 +8259,20 @@ class AIService {
               console.log(`[Planner] Selected tool: ${functionName}`);
             }
 
-            const args =
+            let args =
               typeof toolCall.function.arguments === "string"
                 ? JSON.parse(toolCall.function.arguments)
                 : toolCall.function.arguments;
+            if (functionName === "webSearch" && args?.provider === "github-public") {
+              const checked = correctPublicGithubToolArgs(args, baseMessageContent);
+              if (!checked.ok) {
+                const terminal = { success: false, status: "invalid_arguments", retryable: false, error: checked.error };
+                messages.push({ role: "tool", name: functionName, content: JSON.stringify(terminal), toolCallId: toolCall.id });
+                continue;
+              }
+              if (checked.corrected) console.info("[GitHubLookup] corrected invalid profile/release argument shape once");
+              args = checked.args;
+            }
 
             console.log("[Planner] Before tool execution:", {
               tool: functionName,

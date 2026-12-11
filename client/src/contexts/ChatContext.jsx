@@ -122,7 +122,10 @@ export const ChatProvider = ({ children }) => {
         }
       }
       if (index !== -1) {
-        next[index] = { ...normalized, id: sid };
+        const currentStatus = prev[index]?.turnStatus;
+        const terminal = new Set(['completed', 'failed', 'cancelled']);
+        const turnStatus = terminal.has(currentStatus) ? currentStatus : (normalized.turnStatus || currentStatus);
+        next[index] = { ...normalized, turnStatus, id: sid };
       } else {
         next.push({ ...normalized, id: sid });
       }

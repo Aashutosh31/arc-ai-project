@@ -127,6 +127,43 @@ const LoadingBar = styled.div`
   }
 `;
 
+const CHUNK_RECOVERY_KEY = 'arc.chunk-recovery-attempted';
+
+class AppRecoveryBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() {
+    // A stale deploy chunk gets one automatic refresh. If it still fails,
+    // the visible fallback below offers one user-controlled retry.
+    try {
+      if (!sessionStorage.getItem(CHUNK_RECOVERY_KEY)) {
+        sessionStorage.setItem(CHUNK_RECOVERY_KEY, '1');
+        window.location.reload();
+      }
+    } catch { /* privacy modes may disable sessionStorage */ }
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div role="alert" style={{ minHeight: '100vh', display: 'grid', placeContent: 'center', gap: 12, padding: 24, textAlign: 'center', color: 'var(--foreground)', background: 'var(--background)' }}>
+      <h1 style={{ fontSize: 20 }}>ARC-AI could not load this page.</h1>
+      <p style={{ maxWidth: 420 }}>A page update may have interrupted loading. Your conversations are saved; reload to try again.</p>
+      <button type="button" onClick={() => { try { sessionStorage.removeItem(CHUNK_RECOVERY_KEY); } catch { /* privacy modes may disable sessionStorage */ } window.location.reload(); }}>Reload ARC-AI</button>
+    </div>;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    try {
+      if (!sessionStorage.getItem(CHUNK_RECOVERY_KEY)) {
+        sessionStorage.setItem(CHUNK_RECOVERY_KEY, '1');
+        window.location.reload();
+      }
+    } catch { /* visible boundary handles the failure */ }
+  });
+}
+
 const App = () => {
   return (
     <Router>
@@ -137,6 +174,7 @@ const App = () => {
               <ApprovalProvider>
                 <GlobalStyle />
                 <GlobalContainer>
+                  <AppRecoveryBoundary>
                   <Suspense fallback={(
                     <LoadingScreen>
                       <LoadingCard>
@@ -162,6 +200,7 @@ const App = () => {
                       <Route path="/dashboard" element={<DashboardPage />} />
                     </Routes>
                   </Suspense>
+                  </AppRecoveryBoundary>
                 </GlobalContainer>
               </ApprovalProvider>
             </ExecutionProvider>

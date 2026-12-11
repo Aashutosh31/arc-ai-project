@@ -20,12 +20,16 @@ module.exports = {
     
     // 2. Execution Logic
     execute: async (args) => {
-        console.log(`[Tool: getWeather] Fetching weather for: ${args.location}`);
+        console.log('[Tool: getWeather] lookup requested');
         
         try {
             let lat, lon, city;
             const getJson = async (url) => {
                 const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+                if (res.status === 429) {
+                    const limited = new Error('Weather provider rate limited this lookup. Please wait before trying again.');
+                    limited.retryable = false; limited.code = 'WEATHER_RATE_LIMITED'; throw limited;
+                }
                 if (!res.ok) throw new Error(`weather provider returned HTTP ${res.status}`);
                 return res.json();
             };
@@ -39,7 +43,7 @@ module.exports = {
                 lat = ipData.lat;
                 lon = ipData.lon;
                 city = ipData.city;
-                console.log(`[Tool: getWeather] Auto-detected user location: ${city} (${lat}, ${lon})`);
+                console.log('[Tool: getWeather] automatic location resolved');
             } 
             // Step 2: Otherwise, find the coordinates for the specific city they asked for
             else {
@@ -81,11 +85,10 @@ module.exports = {
             };
 
         } catch (error) {
-            console.error(`[Tool: getWeather] Error:`, error);
-            return { 
-                success: false, 
-                error: `Failed to fetch the weather: ${error.message}` 
-            };
+            const limited = error?.code === 'WEATHER_RATE_LIMITED' || error?.status === 429;
+            console.warn('[Tool: getWeather] lookup failed', { status: limited ? 'rate_limited' : error?.name === 'TimeoutError' ? 'timeout' : 'provider_error' });
+            return { success: false, status: limited ? 'rate_limited' : error?.name === 'TimeoutError' ? 'timeout' : 'provider_error', retryable: false,
+                error: limited ? 'The weather provider is rate limited. Please wait a few minutes before asking again.' : error?.name === 'TimeoutError' ? 'The weather lookup timed out. Please try again later.' : 'The weather provider could not complete this lookup.' };
         }
     }
 };

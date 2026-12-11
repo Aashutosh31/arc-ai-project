@@ -6,6 +6,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { buildGoogleAppAuthUrl } = require('../services/googleCalendarService');
 const ticketStore = require('../lib/oneTimeTicketStore');
+const guestUsageBudget = require('../lib/guestUsageBudget');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -172,6 +173,11 @@ const loginUser = async (req, res) => {
 
 const guestUser = async (req, res) => {
     try {
+        const allowance = await guestUsageBudget.reserveGuestSession(req.ip);
+        if (!allowance.allowed) {
+            res.set('Retry-After', '3600');
+            return res.status(429).json({ code: 'GUEST_SESSION_LIMIT', message: 'Guest sessions are temporarily limited from this network. Please try again later or sign in.' });
+        }
         const guest = await createGuestSession();
         setTokenCookie(res, guest.token);
         // Additive: also return the token in the body so native clients can
@@ -179,7 +185,7 @@ const guestUser = async (req, res) => {
         // authoritative path for browser clients.
         res.status(201).json(guest);
     } catch (error) {
-        console.error(error);
+        console.error('[auth] guest session creation failed', { errorType: error?.name || 'Error' });
         res.status(500).json({ message: 'Failed to create guest session' });
     }
 };
