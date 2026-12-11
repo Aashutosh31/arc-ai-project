@@ -30,6 +30,7 @@ const buildPayload = (conversationId, message, extra = {}) => {
     message: {
       _id: String(message._id),
       role: message.role,
+      turnStatus: metadata.turnStatus || null,
       content: message.content || "",
       attachments: Array.isArray(message.attachments) ? message.attachments : [],
       toolCalls: Array.isArray(message.toolCalls) ? message.toolCalls : [],

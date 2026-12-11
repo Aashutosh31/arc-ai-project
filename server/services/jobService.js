@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const { randomUUID } = require('crypto');
 
 const Job = require('../models/Job');
+const githubRelease = require('../lib/jobs/githubRelease');
 const JobRun = require('../models/JobRun');
 const Execution = require('../models/Execution');
 const TaskPlanner = require('./TaskPlanner');
@@ -57,7 +58,7 @@ const sameWorkspace = (docWorkspaceId, expected) => {
   return actual === expected;
 };
 
-const normalizeActionType = (value) => (value === 'reminder' ? 'reminder' : 'plan');
+const normalizeActionType = (value) => (['reminder', 'releaseWatch'].includes(value) ? value : 'plan');
 
 const normalizeSteps = (steps) => {
   if (!Array.isArray(steps) || steps.length === 0) {
@@ -108,6 +109,7 @@ const serializeJob = (job) => {
       type: action.type || 'plan',
       prompt: action.prompt || '',
       reminderText: action.reminderText || '',
+      releaseWatch: action.type === 'releaseWatch' ? action.releaseWatch : undefined,
       stepCount: steps.length,
       sourceExecutionId: action.sourceExecutionId
         ? String(action.sourceExecutionId)
@@ -243,6 +245,7 @@ class JobService {
     riskCeiling = 'reversible',
     notifyOn = {},
     actionType = 'plan',
+    releaseWatch = null,
     reminderText = '',
     enforceLimit = true
   } = {}) {
@@ -261,6 +264,20 @@ class JobService {
     const nextRunAt = computeNextRun(normalizedTrigger.trigger, new Date());
     if (!nextRunAt) {
       throw fail('NO_FUTURE_RUN', 'This trigger has no future occurrence.');
+    }
+
+    if (actionKind === 'releaseWatch') {
+      const watch = githubRelease.validate(releaseWatch);
+      const watchScope = githubRelease.scope();
+      if (!watchScope.ok) throw fail(watchScope.code, watchScope.error);
+      if (enforceLimit && await Job.countDocuments({userId, workspaceId:scopedWorkspaceId,
+          status:{$in:['ACTIVE','PAUSED']}}) >= MAX_LIVE_JOBS)
+        throw fail('TOO_MANY_JOBS', 'Too many scheduled jobs.');
+      return {userId, workspaceId:scopedWorkspaceId,
+        title:truncate(String(title || `GitHub releases: ${watch.owner}/${watch.repo}`),140),
+        prompt:'Watch public GitHub releases',trigger:normalizedTrigger.trigger,nextRunAt,
+        riskCeiling:'read',action:{type:'releaseWatch',releaseWatch:watch,steps:[]},
+        notifyOn:{success:true,failure:false}};
     }
 
     if (actionKind === 'reminder') {
@@ -369,6 +386,7 @@ class JobService {
     riskCeiling = 'reversible',
     notifyOn = {},
     actionType = 'plan',
+    releaseWatch = null,
     reminderText = '',
     startPaused = false
   } = {}) {
@@ -383,7 +401,8 @@ class JobService {
       riskCeiling,
       notifyOn,
       actionType,
-      reminderText
+      reminderText,
+      releaseWatch
     });
 
     const paused = startPaused === true;
@@ -665,6 +684,52 @@ class JobService {
       ? `schedule:${new Date(scheduledFor).toISOString()}`
       : `${trigger}:${new Date().toISOString()}:${randomUUID()}`;
 
+    if (job.action?.type === 'releaseWatch') {
+      // Reuse the durable JobRun occurrence key and the existing job lifecycle.
+      let run;
+      try {
+        run = await JobRun.create({jobId:job._id,userId:job.userId,
+          workspaceId:job.workspaceId || null,occurrenceKey,scheduledFor,trigger,
+          status:'RUNNING',startedAt:new Date(),notificationRead:true});
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        const existing = await JobRun.findOne({jobId:job._id,occurrenceKey}).lean();
+        return {run:existing ? serializeRun(existing) : null,execution:null,duplicate:true};
+      }
+      let alert = false;
+      let baselineClaim = null;
+      try {
+        await Job.updateOne({_id:job._id},{$inc:{runCount:1},$set:{updatedAt:new Date()}});
+        if (!githubRelease.scope().ok) throw new Error('Watch permission scope is not allowed.');
+        if (job.riskCeiling !== 'read') throw new Error('Release watches require read-only scope.');
+        githubRelease.validate(job.action.releaseWatch);
+        const snapshot = await Job.findById(job._id).lean();
+        if (!snapshot || snapshot.status !== 'ACTIVE') throw new Error('Watch is not active.');
+        const release = await githubRelease.observe(job.action.releaseWatch);
+        const previous = snapshot.releaseBaseline ?? null;
+        if (release.id !== previous) {
+          const claimed = await Job.updateOne({_id:job._id,userId:job.userId,
+            workspaceId:job.workspaceId || null,status:'ACTIVE',releaseBaseline:previous},
+            {$set:{releaseBaseline:release.id}});
+          if (claimed.modifiedCount === 1) baselineClaim = {previous, next:release.id};
+          alert = claimed.modifiedCount === 1 && previous !== null && release.id !== 'none';
+        }
+        const final = await this._finalizeRun(job,run,{status:'SUCCEEDED',
+          summary:alert ? `New GitHub release: ${release.tag}` : 'Release watch checked; no alert.',
+          evidence:[{label:'Repository',value:`${job.action.releaseWatch.owner}/${job.action.releaseWatch.repo}`},
+            {label:'Release',value:release.tag}],notify:alert});
+        return {run:final,execution:null,releaseWatch:true};
+      } catch (error) {
+        // If durable run finalization fails after a claim, restore only our
+        // own observation. Never overwrite a newer concurrent observation.
+        if (baselineClaim) await Job.updateOne({_id:job._id,releaseBaseline:baselineClaim.next},
+          {$set:{releaseBaseline:baselineClaim.previous}});
+        const final = await this._finalizeRun(job,run,{status:'FAILED',
+          summary:'GitHub release check failed; previous baseline retained.',error:error.message,notify:false});
+        return {run:final,execution:null,releaseWatch:true};
+      }
+    }
+
     // Durable reminders have no Execution and no tool/credit path. The
     // occurrence is still recorded as a JobRun so history, unread state, and
     // push/in-app notifications are identical to plan jobs.
@@ -895,13 +960,14 @@ class JobService {
     return serializeRun(run);
   }
 
-  async _finalizeRun(job, run, { status, summary = '', error = null, evidence = [], executionId = null }) {
+  async _finalizeRun(job, run, { status, summary = '', error = null, evidence = [], executionId = null, notify = true }) {
     const finishedAt = new Date();
     const updated = await JobRun.findByIdAndUpdate(
       run._id,
       {
         $set: {
           status,
+          notificationRead: !notify,
           summary: truncate(summary, MAX_SUMMARY),
           error: error ? truncate(error, MAX_ERROR) : null,
           evidence: Array.isArray(evidence) ? evidence.slice(0, MAX_EVIDENCE) : [],
@@ -1021,6 +1087,7 @@ class JobService {
       if (fresh) notifier.jobUpdated(job.userId, serializeJob(fresh));
     }).catch(() => {});
 
+    if (run.notificationRead) return;
     if (isSuccess && notifyOn.success === false) return;
     if (isFailure && notifyOn.failure === false) return;
     if (!isSuccess && !isFailure) return;

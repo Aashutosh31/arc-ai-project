@@ -1,6 +1,7 @@
 import React, { createContext, useState, useContext, useCallback, useEffect } from 'react';
 import { SocketContext } from './SocketContext';
 import { useWorkspace } from './WorkspaceContext';
+import { useChat } from './ChatContext';
 import { API_URL } from '../config';
 
 // Helper for authenticated fetch requests
@@ -24,6 +25,7 @@ export const useConversation = () => {
 };
 
 export const ConversationProvider = ({ children }) => {
+  const { activateConversation } = useChat();
   const { socket } = useContext(SocketContext) || {};
   const { activeWorkspaceId, workspaceRevision } = useWorkspace();
   const [conversations, setConversations] = useState([]);
@@ -51,6 +53,7 @@ export const ConversationProvider = ({ children }) => {
       const data = await response.json();
       setConversations(Array.isArray(data) ? data : []);
       if (!activeConversationIdRef.current && Array.isArray(data) && data.length > 0) {
+        activateConversation(data[0]._id);
         setActiveConversationId(data[0]._id);
         activeConversationIdRef.current = data[0]._id;
       }
@@ -60,7 +63,7 @@ export const ConversationProvider = ({ children }) => {
     } finally {
       setLoadingConversations(false);
     }
-  }, [getWorkspaceParam, activeWorkspaceId]);
+  }, [getWorkspaceParam, activeWorkspaceId, activateConversation]);
 
   // Create new conversation
   const createNewConversation = useCallback(async (title = 'New Conversation') => {
@@ -72,6 +75,9 @@ export const ConversationProvider = ({ children }) => {
       if (!response.ok) throw new Error('Failed to create conversation');
       const newConv = await response.json();
       setConversations((prev) => [newConv, ...prev.filter((conv) => conv._id !== newConv._id)]);
+      isFirstMessageSendingRef.current = false;
+      setFocusedMessageId(null);
+      activateConversation(newConv._id);
       setActiveConversationId(newConv._id);
       activeConversationIdRef.current = newConv._id;
       setActiveConversationRevision((value) => value + 1);
@@ -81,7 +87,7 @@ export const ConversationProvider = ({ children }) => {
       setConversationError(err.message);
       throw err;
     }
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, activateConversation]);
 
   const ensureConversationReady = useCallback(async () => {
     if (activeConversationId) {
@@ -96,16 +102,17 @@ export const ConversationProvider = ({ children }) => {
   }, [activeConversationId]);
 
   // Switch to a conversation
-  const switchConversation = useCallback((conversationId) => {
+  const switchConversation = useCallback((conversationId, options = {}) => {
     console.log('[ConversationContext] switchConversation', {
       from: activeConversationId,
       to: conversationId
     });
+    activateConversation(conversationId, options);
     setActiveConversationId(conversationId);
     activeConversationIdRef.current = conversationId;
     setActiveConversationRevision((value) => value + 1);
     setFocusedMessageId(null);
-  }, [activeConversationId]);
+  }, [activeConversationId, activateConversation]);
 
   // Update conversation (title, pinned status)
   const updateConversation = useCallback(async (conversationId, updates) => {
@@ -218,6 +225,7 @@ export const ConversationProvider = ({ children }) => {
       setConversations((prev) => {
         const next = prev.filter((conv) => conv._id !== conversationId);
         if (activeConversationId === conversationId) {
+          activateConversation(next.length > 0 ? next[0]._id : null);
           setActiveConversationId(next.length > 0 ? next[0]._id : null);
           activeConversationIdRef.current = next.length > 0 ? next[0]._id : null;
           setActiveConversationRevision((value) => value + 1);
@@ -229,7 +237,7 @@ export const ConversationProvider = ({ children }) => {
       setConversationError(err.message);
       throw err;
     }
-  }, [activeConversationId, activeWorkspaceId]);
+  }, [activeConversationId, activeWorkspaceId, activateConversation]);
 
   // History page fetcher (Stage 2 cursor pagination).
   // Supports { limit, skip, before, signal } and returns the full envelope:
@@ -301,9 +309,11 @@ export const ConversationProvider = ({ children }) => {
     if (!conversation?._id) return;
     if (conversation?.workspaceId && activeWorkspaceId && String(conversation.workspaceId) !== String(activeWorkspaceId)) return;
     setConversations((prev) => [conversation, ...prev.filter((conv) => conv._id !== conversation._id)]);
+    activateConversation(conversation._id, { adopt: true });
+    activeConversationIdRef.current = conversation._id;
     setActiveConversationId(conversation._id);
     setActiveConversationRevision((value) => value + 1);
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, activateConversation]);
 
   // Update conversation title from auto-generation
   const updateConversationTitle = useCallback((conversationId, title, workspaceId = null) => {
@@ -337,6 +347,7 @@ export const ConversationProvider = ({ children }) => {
   // Reset and reload whenever the active workspace changes.
   useEffect(() => {
     setConversations([]);
+    activateConversation(null);
     setActiveConversationId(null);
     activeConversationIdRef.current = null;
     setFocusedMessageId(null);

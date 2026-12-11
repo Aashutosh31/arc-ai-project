@@ -29,6 +29,9 @@ module.exports = {
             // without one are rejected with HTTP 403.
             const searchRes = await fetch(searchUrl, {
                 headers: { 'User-Agent': 'ARC-Bot/1.0 (webSearch capability)' },
+                signal: context?.signal
+                    ? AbortSignal.any([context.signal, AbortSignal.timeout(15000)])
+                    : AbortSignal.timeout(15000),
             });
             if (!searchRes.ok) {
                 return {

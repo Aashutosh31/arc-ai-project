@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react';
+import { TranscriptScope } from '../lib/transcriptScope.js';
 import { useWorkspace } from './WorkspaceContext';
 import { normalizeHistoryMessage } from '../lib/conversationHistory.js';
 
@@ -23,6 +24,17 @@ export const sanitizeForDisplay = (text) => {
 export const ChatProvider = ({ children }) => {
   const { activeWorkspaceId, workspaceRevision } = useWorkspace();
   const [messages, setMessages] = useState([]);
+  const scopeRef = useRef(new TranscriptScope());
+  const [transcriptConversationId, setTranscriptConversationId] = useState(null);
+  const activateConversation = useCallback((id, { adopt = false } = {}) => {
+    const changed = scopeRef.current.activate(id, adopt);
+    setTranscriptConversationId(id);
+    if (changed) {
+      setMessages([]);
+      setIsProcessingState(false);
+      setIsStreaming(false);
+    }
+  }, []);
   const [isProcessing, setIsProcessingState] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
 
@@ -46,6 +58,8 @@ export const ChatProvider = ({ children }) => {
   }, [isProcessing]);
 
   const addMessage = useCallback((message) => {
+    if (message.sender === 'user') scopeRef.current.beginTurn(message.clientTurnId);
+    else if (!scopeRef.current.acceptsStream()) return;
     setMessages((prev) => [...prev, message]);
   }, []);
 
@@ -123,12 +137,13 @@ export const ChatProvider = ({ children }) => {
     if (!clientTurnId || !serverId) return;
     setMessages((prev) =>
       prev.map((m) =>
-        m && m.clientTurnId === clientTurnId ? { ...m, id: String(serverId) } : m
+        m && m.clientTurnId === clientTurnId ? { ...m, id: String(serverId), turnStatus: m.turnStatus || 'pending' } : m
       )
     );
   }, []);
 
   const appendBotChunk = useCallback((chunk) => {
+    if (!scopeRef.current.acceptsStream()) return;
     // Append-only streaming: do not sanitize, normalize, or mutate previous content.
     // This ensures stable rendering with no layout shifts while streaming.
     setMessages((prev) => {
@@ -144,6 +159,7 @@ export const ChatProvider = ({ children }) => {
   }, []);
 
   const finishBotStream = useCallback(() => {
+    if (!scopeRef.current.acceptsStream()) return;
     // Final normalization pass: use shared sanitizer (exported below)
     const normalizeFinalText = (text) => sanitizeForDisplay(text);
 
@@ -162,6 +178,7 @@ export const ChatProvider = ({ children }) => {
   }, []);
 
   const markBotInterrupted = useCallback(() => {
+    if (!scopeRef.current.acceptsStream()) return;
     setMessages((prev) => {
       const updated = [...prev];
       const lastMsg = updated[updated.length - 1];
@@ -212,6 +229,9 @@ export const ChatProvider = ({ children }) => {
 
   const value = useMemo(() => ({
       messages,
+      transcriptConversationId,
+      activateConversation,
+      transcriptScope: scopeRef.current,
       addMessage,
       replaceMessages,
       prependMessages,
@@ -242,6 +262,8 @@ export const ChatProvider = ({ children }) => {
       getLiveVisionFrame
   }), [
       messages,
+      transcriptConversationId,
+      activateConversation,
       addMessage,
       replaceMessages,
       prependMessages,

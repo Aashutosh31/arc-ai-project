@@ -352,13 +352,17 @@ const defaultTimezone = () => {
   }
 };
 
-const JobsPanel = () => {
+const JobsPanel = ({ initiallyExpanded = false }) => {
   const { socket } = useContext(SocketContext) || {};
   const { activeWorkspaceId } = useWorkspace();
   const { plans = [] } = useExecution();
 
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const [jobs, setJobs] = useState([]);
+  const [releaseOwner, setReleaseOwner] = useState('');
+  const [releaseRepo, setReleaseRepo] = useState('');
+  const [releaseApproved, setReleaseApproved] = useState(false);
+  const [releaseBusy, setReleaseBusy] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
@@ -525,6 +529,21 @@ const JobsPanel = () => {
       setDraft(null);
       setDraftWarnings([]);
     }
+  };
+
+  const createReleaseWatch = async (event) => {
+    event.preventDefault();
+    if (!releaseApproved || releaseBusy) return;
+    setReleaseBusy(true); setError(null);
+    try {
+      await createJob({workspaceId:activeWorkspaceId || undefined,
+        actionType:'releaseWatch',riskCeiling:'read',
+        releaseWatch:{provider:'github-public',owner:releaseOwner.trim(),repo:releaseRepo.trim(),approved:true},
+        trigger:{type:'schedule',cron:'0 * * * *',timezone:'UTC'}});
+      setReleaseApproved(false); setReleaseOwner(''); setReleaseRepo('');
+      await load();
+    } catch (err) { setError(err?.message || 'Could not create release watch.'); }
+    finally { setReleaseBusy(false); }
   };
 
   const previewDraft = async (event) => {
@@ -745,7 +764,9 @@ const JobsPanel = () => {
                     <Meta title={job.action?.type === 'reminder' ? job.action?.reminderText : undefined}>
                       {job.action?.type === 'reminder'
                         ? `Reminder · ${job.action?.reminderText || job.prompt || ''}`
-                        : `Plan · ${job.action?.stepCount || 0} step${job.action?.stepCount === 1 ? '' : 's'}`}
+                        : job.action?.type === 'releaseWatch'
+                          ? `GitHub releases · ${job.action.releaseWatch?.owner}/${job.action.releaseWatch?.repo} · read only`
+                          : `Plan · ${job.action?.stepCount || 0} step${job.action?.stepCount === 1 ? '' : 's'}`}
                     </Meta>
                     {job.lastError ? <Meta title={job.lastError}>⚠ {job.lastError}</Meta> : null}
                   </JobMain>
@@ -954,6 +975,15 @@ const JobsPanel = () => {
               {showForm ? 'Close' : 'New schedule from plan'}
             </SmallButton>
           )}
+
+          <Form onSubmit={createReleaseWatch}>
+            <strong>Public GitHub release watch</strong>
+            <p>Check hourly. The first observation is quiet; notify once when the latest published release changes.</p>
+            <Label>GitHub owner<Control required value={releaseOwner} onChange={e => {setReleaseOwner(e.target.value); setReleaseApproved(false);}} /></Label>
+            <Label>Repository name<Control required value={releaseRepo} onChange={e => {setReleaseRepo(e.target.value); setReleaseApproved(false);}} /></Label>
+            <Label><input type="checkbox" checked={releaseApproved} onChange={e => setReleaseApproved(e.target.checked)} required />I approve read-only hourly checks of this public repository and in-app release alerts.</Label>
+            <SmallButton type="submit" disabled={!releaseApproved || releaseBusy}>Approve and create release watch</SmallButton>
+          </Form>
 
           <SmallButton type="button" onClick={toggleDraftForm}>
             {showDraftForm ? 'Cancel draft' : 'Describe a job'}

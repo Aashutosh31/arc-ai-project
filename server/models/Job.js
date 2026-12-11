@@ -37,7 +37,8 @@ const ActionSchema = new mongoose.Schema(
   {
     // 'plan' clones executable steps; 'reminder' is a durable notification
     // with no Execution/tool/credit path.
-    type: { type: String, enum: ['plan', 'reminder'], default: 'plan' },
+    type: { type: String, enum: ['plan', 'reminder', 'releaseWatch'], default: 'plan' },
+    releaseWatch: { provider: String, owner: String, repo: String, approved: Boolean },
     prompt: { type: String, default: '' },
     // Reminder-only payload. Kept separate from `prompt` so serializers and
     // the scheduler can tell a durable reminder from a plan job without
@@ -85,6 +86,7 @@ const JobSchema = new mongoose.Schema({
     success: { type: Boolean, default: true },
     failure: { type: Boolean, default: true }
   },
+  releaseBaseline: { type: String, default: null },
   nextRunAt: { type: Date, default: null },
   lastRunAt: { type: Date, default: null },
   lastRunStatus: { type: String, default: null },

@@ -478,6 +478,7 @@ export const Sidebar = ({
   onCommandPaletteClick = () => {},
   onOpenSettings = () => {},
   onOpenTools = () => {},
+  onOpenJobs = null,
   onOpenAccount = () => {},
   searchFocusToken = 0,
 }) => {
@@ -552,6 +553,10 @@ export const Sidebar = ({
               <BottomButton $collapsed data-icon="⌘" onClick={onCommandPaletteClick} aria-label="Command Palette" />
               <RailTooltip>Commands (Ctrl K)</RailTooltip>
             </RailTooltipHost>
+            {onOpenJobs && <RailTooltipHost>
+              <BottomButton $collapsed data-icon="◷" onClick={onOpenJobs} aria-label="Open Jobs" />
+              <RailTooltip>Jobs</RailTooltip>
+            </RailTooltipHost>}
             <RailTooltipHost>
               <BottomButton $collapsed data-icon="🛠️" onClick={() => { onOpenTools(); onClose(); }} aria-label="Tools" />
               <RailTooltip>Tools</RailTooltip>
@@ -675,6 +680,7 @@ export const Sidebar = ({
 
         <NavDivider />
         <NavSection>
+          {onOpenJobs && <NavButton onClick={onOpenJobs} aria-label="Open Jobs"><BottomIcon>◷</BottomIcon>Jobs</NavButton>}
           <NavButton onClick={() => { onOpenTools(); onClose(); }} aria-label="Open tools">
             <BottomIcon>🛠️</BottomIcon>
             <span>Tools</span>

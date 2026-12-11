@@ -83,6 +83,7 @@ export function normalizeHistoryMessage(raw) {
   return {
     id: id === null || id === undefined ? null : String(id),
     sender: role === 'user' ? 'user' : 'ai',
+    turnStatus: raw.turnStatus ?? raw.metadata?.turnStatus ?? null,
     text: sanitizeHistoryText(String(content ?? '')),
     isStreaming: Boolean(raw.streaming ?? false),
     interrupted: Boolean(raw.interrupted ?? raw.metadata?.interrupted ?? false),

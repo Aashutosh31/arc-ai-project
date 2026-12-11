@@ -7,6 +7,7 @@ import { useExecution } from '../contexts/ExecutionContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { useApprovals } from '../contexts/ApprovalContext';
 import ApprovalCard from './ApprovalCard';
+import { reconcileLatest } from '../lib/transcriptScope.js';
 import { HistoryLoader } from '../lib/conversationHistory';
 import MarkdownRenderer from './MarkdownRenderer';
 import ToolCallList from './ToolCallCard';
@@ -469,6 +470,7 @@ const ChatMessage = memo(({ msg, isSpeaking, isLast }) => {
       <MessageRow $role="user" data-message-id={msg.id ? String(msg.id) : undefined}>
         <UserBubble>
           <UserText>{text}</UserText>
+          {msg.turnStatus && <small role="status">{msg.turnStatus === 'pending' ? 'Pending — awaiting response' : msg.turnStatus === 'completed' ? 'Completed' : 'Failed — response did not complete successfully'}</small>}
           {msg.image && <BubbleImage src={msg.image} alt="Upload" />}
           {msg.documentName && <DocumentChip>📄 {msg.documentName}</DocumentChip>}
         </UserBubble>
@@ -496,12 +498,15 @@ const ChatMessage = memo(({ msg, isSpeaking, isLast }) => {
 ChatMessage.displayName = 'ChatMessage';
 
 const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => {
-  const { messages, replaceMessages, prependMessages: prependStoreMessages, clearMessages, isProcessing, isStreaming, isSpeaking, getLiveVisionFrame } = useChat();
+  const { messages: storedMessages, transcriptConversationId, transcriptScope, replaceMessages, prependMessages: prependStoreMessages, clearMessages, isProcessing, isStreaming, isSpeaking, getLiveVisionFrame } = useChat();
   const { interruptStream, sendCommand, socket, isConnected } = useSocket();
   const { activeExecution, presence, cancelActiveExecution } = useExecution();
   const { approvals, now, resolveApproval } = useApprovals();
   const { activeConversationId, activeConversationRevision, switchConversation, fetchConversations, fetchConversationMessages, updateConversationTitle, ensureConversationReady, isFirstMessageSendingRef, focusedMessageId } = useConversation();
   const { activeWorkspaceId } = useWorkspace();
+  const messages = transcriptConversationId === activeConversationId ? storedMessages : [];
+  const activeConversationRef = useRef(activeConversationId);
+  activeConversationRef.current = activeConversationId;
 
   const [inputText, setInputText] = useState('');
   const [selectedImage, setSelectedImage] = useState(null);
@@ -565,7 +570,8 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
     const onCreated = (data) => {
       if (data?.conversationId) {
         if (data?.workspaceId && activeWorkspaceId && String(data.workspaceId) !== String(activeWorkspaceId)) return;
-        switchConversation(data.conversationId);
+        if (!isFirstMessageSendingRef.current || transcriptScope.conversationId !== null) return;
+        switchConversation(data.conversationId, { adopt: true });
         fetchConversations().catch(() => {});
       }
     };
@@ -595,11 +601,12 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
       const convId = data && data.conversationId ? String(data.conversationId) : null;
       const message = data && data.message ? data.message : null;
       if (!convId || !message || !message._id) return;
-      if (convId !== String(activeConversationId || '')) return;
+      if (convId !== String(transcriptScope.conversationId || '')) return;
       try {
         mergeServerMessage({
           _id: message._id,
           role: message.role,
+          turnStatus: message.turnStatus,
           content: message.content,
           attachments: message.attachments,
           toolCalls: message.toolCalls,
@@ -625,12 +632,13 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
       const convId = data && data.conversationId ? String(data.conversationId) : null;
       const message = data && data.message ? data.message : null;
       if (!convId || !message || !message._id) return;
-      if (convId !== String(activeConversationId || '')) return;
+      if (convId !== String(transcriptScope.conversationId || '')) return;
       try {
         finishBotStream();
         mergeServerMessage({
           _id: message._id,
           role: message.role,
+          turnStatus: message.turnStatus,
           content: message.content,
           attachments: message.attachments,
           toolCalls: message.toolCalls,
@@ -652,11 +660,12 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
     const onReceipt = (event) => {
       const detail = event?.detail || {};
       try {
+        if (!transcriptScope.ownsTurn(detail.clientTurnId)) return;
         if (detail.clientTurnId && detail.userMessageId && detail.accepted) {
           stampMessageTurn(detail.clientTurnId, detail.userMessageId);
         }
         if (detail.conversationId && String(detail.conversationId) !== String(activeConversationId || '')) {
-          switchConversation(detail.conversationId);
+          switchConversation(detail.conversationId, { adopt: true });
           fetchConversations().catch(() => {});
         }
       } catch { /* receipts are additive bookkeeping */ }
@@ -686,7 +695,7 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
   // Keep async-history mirrors current (assigned during render — refs only).
   fetchMessagesRef.current = fetchConversationMessages;
   messagesRef.current = messages;
-  streamingRef.current = isProcessing || isStreaming;
+  streamingRef.current = transcriptScope.acceptsStream() && (isProcessing || isStreaming);
 
   useEffect(() => {
     const loader = loaderRef.current;
@@ -694,7 +703,7 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
     messageLoadSeqRef.current = seq;
     let cancelled = false;
     const controller = new AbortController();
-    const isStale = () => cancelled || seq !== messageLoadSeqRef.current;
+    const isStale = () => cancelled || seq !== messageLoadSeqRef.current || activeConversationRef.current !== activeConversationId;
     const isAbort = (e) => e?.name === 'AbortError' || e?.code === 'STALE';
 
     const load = async () => {
@@ -724,21 +733,11 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
           setHistoryMeta({ hasMore: false, loadingOlder: false });
           return;
         }
-        const deferred = historyStaleRef.current && staleConvRef.current === activeConversationId;
         historyStaleRef.current = false;
-        // Guest/ephemera safety on deferred refresh: the server may hold
-        // nothing (guest messages are never persisted). An empty page must
-        // not blank a non-empty live view — keep it and sync bookkeeping.
-        if (deferred && res.messages.length === 0 && messagesRef.current.length > 0) {
-          loader.oldestId = null;
-          loader.hasMore = false;
-          setHistoryMeta({ hasMore: false, loadingOlder: false });
-          return;
-        }
         // Server history is authoritative: render every returned message.
         // No filtering on streaming/interrupted/state/partial — see Stage 0.
         shouldAutoScrollRef.current = true;
-        replaceMessages(res.messages);
+        replaceMessages(reconcileLatest(res.messages, messagesRef.current));
         setHistoryMeta({ hasMore: res.hasMore, loadingOlder: false });
       } catch (e) {
         if (!isStale() && !isAbort(e)) {
@@ -790,13 +789,13 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
     setHistoryMeta((m) => ({ ...m, loadingOlder: true }));
     const seq = messageLoadSeqRef.current + 1;
     messageLoadSeqRef.current = seq;
-    const isStale = () => seq !== messageLoadSeqRef.current;
+    const conversationId = activeConversationId;
+    const isStale = () => seq !== messageLoadSeqRef.current || activeConversationRef.current !== conversationId;
     try {
       const res = await loader.loadOlder(messagesRef.current);
       if (isStale()) {
         // Superseded (e.g. conversation switched): the newer load owns
         // historyMeta — just release our spinner if it is still ours.
-        setHistoryMeta((m) => ({ ...m, loadingOlder: false }));
         return;
       }
       if (res.messages.length > 0) {

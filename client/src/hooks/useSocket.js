@@ -554,7 +554,7 @@ export const useSocket = () => {
       // can be bound to the durable server `_id` (prevents the fan-out echo
       // from ever duplicating it; see conversation.message.appended).
       const clientTurnId = `web_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-      addMessage({ sender: 'user', text, image: displayImage, documentName: displayDoc, clientTurnId });
+      addMessage({ sender: 'user', text, image: displayImage, documentName: displayDoc, clientTurnId, turnStatus: 'pending' });
 
       socket.emit('ai:stt:final', {
         command: text,

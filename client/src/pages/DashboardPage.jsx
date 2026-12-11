@@ -172,6 +172,8 @@ const SidebarOverlay = styled.div`
   display: ${({ $open }) => ($open ? 'block' : 'none')};
 `;
 
+const UiJobsClose = styled.button`align-self: flex-end; padding: 8px; cursor: pointer;`;
+
 const ExecutionDrawer = styled.div`
   position: fixed;
   bottom: ${({ $lifted }) => ($lifted ? '230px' : '76px')};
@@ -208,6 +210,7 @@ const DashboardPageContent = () => {
   const [showVoice, setShowVoice] = useState(false);
   const [showVision, setShowVision] = useState(false);
   const [voiceSignal, setVoiceSignal] = useState(0);
+  const [showJobs, setShowJobs] = useState(false);
   const [showTools, setShowTools] = useState(false);
   const [settingsView, setSettingsView] = useState(null); // null | sectionId
   const [memoryLearningEnabled, setMemoryLearningEnabled] = useState(true);
@@ -358,6 +361,7 @@ const DashboardPageContent = () => {
         onClose={() => setSidebarDrawerOpen(false)}
         onCommandPaletteClick={() => { setShowCommandPalette(true); setSidebarDrawerOpen(false); }}
         onOpenSettings={() => openSettings('account')}
+        onOpenJobs={authInfo?.ready && authInfo?.authType !== 'guest' ? () => { setShowJobs(true); setSidebarDrawerOpen(false); } : null}
         onOpenTools={() => setShowTools(true)}
         onOpenAccount={() => openSettings('account')}
         searchFocusToken={searchFocusToken}
@@ -402,11 +406,12 @@ const DashboardPageContent = () => {
         </ChatArea>
       </MainContent>
 
-      {(activeExecution || (plans && plans.length > 0)) && (
+      {(showJobs || activeExecution || (plans && plans.length > 0)) && (
         <ExecutionDrawer $lifted={showVoice}>
           <ExecutionPanel />
           <TaskHistory />
-          <JobsPanel />
+          {showJobs && <UiJobsClose type="button" onClick={() => setShowJobs(false)}>Close Jobs</UiJobsClose>}
+          <JobsPanel key={showJobs ? 'open-jobs' : 'execution-jobs'} initiallyExpanded={showJobs} />
         </ExecutionDrawer>
       )}
 

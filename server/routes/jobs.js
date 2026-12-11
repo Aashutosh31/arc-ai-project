@@ -113,6 +113,7 @@ router.post('/', async (req, res) => {
       sourceExecutionId: body.sourceExecutionId || null,
       riskCeiling: body.riskCeiling,
       actionType: body.actionType,
+      releaseWatch: body.releaseWatch,
       reminderText: body.reminderText,
       notifyOn: body.notifyOn
     });

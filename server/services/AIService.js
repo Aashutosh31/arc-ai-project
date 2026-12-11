@@ -1,3 +1,4 @@
+const TurnDelivery = require('../lib/turnDelivery');
 const AIMemory = require("../models/AIMemory");
 const User = require("../models/User");
 const Conversation = require("../models/Conversation");
@@ -4843,6 +4844,27 @@ class AIService {
     const workspaceContext =
       this.workspaceRuntime.injectWorkspaceContext(resolvedWorkspace);
 
+    const turnDelivery = new TurnDelivery({
+      Message,
+      publish: (message) => {
+        emitMessageAppended(String(userId), conversationId, message, socket?.id || null);
+        const payload = buildPayload(conversationId, message);
+        if (socket && payload) socket.emit('conversation.message.appended', payload);
+      },
+    });
+
+    // Clarification/scheduling fast paths also need a durable terminal reply.
+    const persistEarlyResponse = async (content) => {
+      if (isGuestActorId(userId) || !conversationId) return;
+      const saved = await Message.create({ conversationId,
+        workspaceId: workspaceContext.workspaceId || null, role: 'ai',
+        content: String(content), metadata: { streaming: false, state: 'final' } });
+      turnDelivery.complete();
+      emitMessageAppended(String(userId), conversationId, saved, socket?.id || null);
+      const payload = buildPayload(conversationId, saved);
+      if (socket && payload) socket.emit('ai:assistant:finalized', payload);
+    };
+
     // Handle conversation lifecycle
     let isFirstConversationTurn = false;
     if (!isGuestActorId(userId)) {
@@ -4907,7 +4929,7 @@ class AIService {
             ? [{ type: "document", name: document.name, mimeType: document.type || null }]
             : [];
 
-        void Message.create({
+        const userWrite = Message.create({
           conversationId,
           workspaceId: workspaceContext.workspaceId || null,
           role: "user",
@@ -4916,9 +4938,11 @@ class AIService {
           attachments: replayAttachments,
           metadata: {
             streaming: false,
+            turnStatus: 'pending',
           },
-        })
-          .then((userDoc) => {
+        });
+        turnDelivery.bind(userWrite);
+        void userWrite.then((userDoc) => {
             deliverTurnAck({
               accepted: true,
               conversationId: String(conversationId),
@@ -5173,6 +5197,7 @@ class AIService {
           await newMemory.save();
         }
 
+        await persistEarlyResponse(scheduleResponse);
         return scheduleResponse;
       }
 
@@ -5965,7 +5990,8 @@ class AIService {
                 if (socket && !socket.isInterrupted) {
                   await this.emitAssistantText(socket, advanced.question);
                 }
-                return advanced.question;
+                await persistEarlyResponse(advanced.question);
+        return advanced.question;
               } else {
                 await failClosed(advanced.reason || "abandoned", {
                   tool: pTool,
@@ -7031,7 +7057,8 @@ class AIService {
                   if (socket && !socket.isInterrupted) {
                     await this.emitAssistantText(socket, mismatchText);
                   }
-                  return mismatchText;
+                  await persistEarlyResponse(mismatchText);
+        return mismatchText;
                 } catch {
                   /* fallback must never throw */
                 }
@@ -7105,7 +7132,8 @@ class AIService {
                     if (socket && !socket.isInterrupted) {
                       await this.emitAssistantText(socket, question);
                     }
-                    return question;
+                    await persistEarlyResponse(question);
+        return question;
                   }
                 } catch {
                   /* clarification fallback must never throw */
@@ -7771,7 +7799,8 @@ class AIService {
                   if (socket && !socket.isInterrupted) {
                     await this.emitAssistantText(socket, question);
                   }
-                  return question;
+                  await persistEarlyResponse(question);
+        return question;
                 }
               }
               if (!resolved && !creationAsked) {
@@ -7832,7 +7861,8 @@ class AIService {
                 if (socket && !socket.isInterrupted) {
                   await this.emitAssistantText(socket, question);
                 }
-                return question;
+                await persistEarlyResponse(question);
+        return question;
               }
             }
           }
@@ -8418,11 +8448,14 @@ class AIService {
                   } catch {
                     argSummary = "";
                   }
+                  const toolResult = turnToolResults.find(result => result.toolCallId === tc?.id);
+                  const evidence = tc?.function?.name === 'webSearch'
+                    ? TurnDelivery.searchEvidence(toolResult?.content) : null;
                   return {
                     toolName: String(tc?.function?.name || ""),
                     input: { summary: argSummary },
-                    output: { summarized: true },
-                    status: toolStatusFor(tc),
+                    output: evidence || { summarized: true },
+                    status: evidence?.success === false ? 'failed' : toolStatusFor(tc),
                   };
                 })
                 .filter((e) => e.toolName);
@@ -8466,6 +8499,8 @@ class AIService {
                 },
               });
             }
+
+            turnDelivery.complete(storedToolCalls);
 
             // Sync Phase A: the durable final assistant message replaces any
             // streaming draft on other devices (clients key on `_id`).
@@ -8585,6 +8620,7 @@ class AIService {
 
       return finalOutputText;
     } catch (error) {
+      turnDelivery.status = 'failed';
       // Normalize SDK shapes first (@google/genai reports `.status`,
       // OpenAI-compatible SDKs report `.status`) so classification
       // below and the router logs see one reliable `statusCode`.
@@ -8699,6 +8735,24 @@ class AIService {
           : "The AI provider could not process that request. Please try again.";
       }
 
+      // A live error must also survive reload; evidence remains in toolCalls.
+      if (!isGuestActorId(userId) && conversationId) {
+        try {
+          const failure = { content: userFriendlyError, metadata: {
+            streaming: false, partial: false, state: 'failed',
+          } };
+          const savedFailure = assistantDraftMessageId
+            ? await Message.findByIdAndUpdate(assistantDraftMessageId, { $set: failure }, { new: true })
+            : await Message.create({ conversationId, workspaceId: workspaceContext.workspaceId || null,
+                role: 'ai', ...failure });
+          emitMessageAppended(String(userId), conversationId, savedFailure, socket?.id || null);
+          const payload = buildPayload(conversationId, savedFailure);
+          if (socket && payload) socket.emit('ai:assistant:finalized', payload);
+        } catch (persistError) {
+          console.error('[Turn] failure response persistence failed:', persistError?.message);
+        }
+      }
+
       // Emit BOTH terminal signals (mirrors the credit-failure path):
       // the UI terminates generation on either one, so a dropped event
       // can never wedge it in "generating" forever.
@@ -8711,6 +8765,8 @@ class AIService {
         });
       return "Error";
     } finally {
+      try { await turnDelivery.settle(); }
+      catch (persistError) { console.error('[Turn] outcome persistence failed:', persistError?.message); }
       this.endRequest(key, controller);
     }
   }
