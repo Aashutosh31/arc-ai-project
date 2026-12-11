@@ -26,7 +26,7 @@ export const useConversation = () => {
 
 export const ConversationProvider = ({ children }) => {
   const { activateConversation } = useChat();
-  const { socket } = useContext(SocketContext) || {};
+  const { socket, authInfo } = useContext(SocketContext) || {};
   const { activeWorkspaceId, workspaceRevision } = useWorkspace();
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState(null);
@@ -36,6 +36,10 @@ export const ConversationProvider = ({ children }) => {
   const [conversationError, setConversationError] = useState(null);
   const activeConversationIdRef = React.useRef(null);
   const isFirstMessageSendingRef = React.useRef(false);
+  const listRequestRef = React.useRef(0);
+  const scopeKey = `${authInfo?.userId || ''}:${activeWorkspaceId || ''}:${workspaceRevision || 0}`;
+  const scopeRef = React.useRef(scopeKey);
+  scopeRef.current = scopeKey;
 
   const getWorkspaceParam = useCallback((workspaceId = activeWorkspaceId) => {
     if (!workspaceId) return '';
@@ -44,6 +48,9 @@ export const ConversationProvider = ({ children }) => {
 
   // Fetch conversations from API
   const fetchConversations = useCallback(async () => {
+    const request = ++listRequestRef.current;
+    const scope = scopeKey;
+    const current = () => request === listRequestRef.current && scope === scopeRef.current;
     setLoadingConversations(true);
     setConversationError(null);
     try {
@@ -51,19 +58,25 @@ export const ConversationProvider = ({ children }) => {
       const response = await authFetch(`${API_URL}/api/conversations${workspaceQuery ? `?${workspaceQuery}` : ''}`);
       if (!response.ok) throw new Error('Failed to fetch conversations');
       const data = await response.json();
-      setConversations(Array.isArray(data) ? data : []);
+      if (!current()) return;
+      setConversations(prev => (Array.isArray(data) ? data : []).map(conv => {
+        const existing = prev.find(item => item._id === conv._id);
+        return existing && (existing.titleRevision || 0) > (conv.titleRevision || 0)
+          ? { ...conv, title: existing.title, titleRevision: existing.titleRevision } : conv;
+      }));
       if (!activeConversationIdRef.current && Array.isArray(data) && data.length > 0) {
         activateConversation(data[0]._id);
         setActiveConversationId(data[0]._id);
         activeConversationIdRef.current = data[0]._id;
       }
     } catch (err) {
+      if (!current()) return;
       console.error('Error fetching conversations:', err);
       setConversationError(err.message);
     } finally {
-      setLoadingConversations(false);
+      if (current()) setLoadingConversations(false);
     }
-  }, [getWorkspaceParam, activeWorkspaceId, activateConversation]);
+  }, [getWorkspaceParam, scopeKey, activateConversation]);
 
   // Create new conversation
   const createNewConversation = useCallback(async (title = 'New Conversation') => {
@@ -316,12 +329,11 @@ export const ConversationProvider = ({ children }) => {
   }, [activeWorkspaceId, activateConversation]);
 
   // Update conversation title from auto-generation
-  const updateConversationTitle = useCallback((conversationId, title, workspaceId = null) => {
-    console.log('[ConversationContext] updateConversationTitle', { conversationId, title });
-    if (workspaceId && activeWorkspaceId && String(workspaceId) !== String(activeWorkspaceId)) return;
+  const updateConversationTitle = useCallback((conversationId, title, workspaceId = null, titleRevision = 0) => {
+    if (activeWorkspaceId && String(workspaceId || '') !== String(activeWorkspaceId)) return;
     setConversations((prev) =>
       prev.map((conv) =>
-        conv._id === conversationId ? { ...conv, title } : conv
+        conv._id === conversationId && titleRevision >= (conv.titleRevision || 0) ? { ...conv, title, titleRevision } : conv
       )
     );
   }, [activeWorkspaceId]);
@@ -331,17 +343,17 @@ export const ConversationProvider = ({ children }) => {
 
     const handleConversationTitle = (data) => {
       if (!data?.conversationId || !data?.title) return;
-      updateConversationTitle(data.conversationId, data.title, data.workspaceId || null);
-      console.log('[ConversationContext] title event received', {
-        conversationId: data.conversationId,
-        title: data.title,
-        workspaceId: data.workspaceId || null
-      });
+      updateConversationTitle(data.conversationId, data.title, data.workspaceId || null, data.titleRevision || 0);
       fetchConversations().catch(() => {});
     };
 
     socket.on('ai:conversation:title', handleConversationTitle);
-    return () => socket.off('ai:conversation:title', handleConversationTitle);
+    const reconnect = () => { void fetchConversations(); };
+    socket.on('connect', reconnect);
+    return () => {
+      socket.off('ai:conversation:title', handleConversationTitle);
+      socket.off('connect', reconnect);
+    };
   }, [socket, updateConversationTitle, fetchConversations]);
 
   // Reset and reload whenever the active workspace changes.
@@ -353,7 +365,7 @@ export const ConversationProvider = ({ children }) => {
     setFocusedMessageId(null);
     setActiveConversationRevision((value) => value + 1);
     fetchConversations();
-  }, [activeWorkspaceId, workspaceRevision]);
+  }, [activeWorkspaceId, workspaceRevision, authInfo?.userId]);
 
   const value = {
     conversations,

@@ -11,6 +11,8 @@ const ConversationSchema = new mongoose.Schema({
     type: String,
     default: 'New Conversation'
   },
+  titleSource: { type: String, enum: ['auto', 'manual'], default: 'auto' },
+  titleRevision: { type: Number, default: 0 },
   createdAt: {
     type: Date,
     default: Date.now,

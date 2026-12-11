@@ -108,11 +108,13 @@ test('existing getJob ownership and workspace boundary remains enforced',async()
 
 test('quiet JobRun completion is read and emits no alert; changed completion emits once',async()=>{
   const notifier=require('../lib/jobs/notifier');
-  const originals={update:JobRun.findByIdAndUpdate,find:Job.findById,
+  const originals={update:JobRun.findOneAndUpdate,find:Job.findById,
     apply:service._applyJobOutcome,release:service._releaseLease,notification:notifier.jobNotification};
-  let written;const alerts=[];
-  JobRun.findByIdAndUpdate=(id,update)=>({lean:async()=>{
-    written={_id:id,...update.$set};return written;
+  let written;const alerts=[];const finished=new Set();
+  JobRun.findOneAndUpdate=(query,update)=>({lean:async()=>{
+    assert.equal(query.status,'RUNNING');assert.equal(query.userId,'owner');
+    if(finished.has(query._id))return null;finished.add(query._id);
+    written={_id:query._id,...update.$set};return written;
   }});
   Job.findById=()=>({lean:async()=>null});
   service._applyJobOutcome=async()=>{};service._releaseLease=async()=>{};
@@ -123,9 +125,24 @@ test('quiet JobRun completion is read and emits no alert; changed completion emi
     assert.equal(written.notificationRead,true);assert.equal(alerts.length,0);
     await service._finalizeRun(job,{_id:'change'},{status:'SUCCEEDED',notify:true});
     assert.equal(written.notificationRead,false);assert.equal(alerts.length,1);
+    await service._finalizeRun(job,{_id:'change'},{status:'SUCCEEDED',notify:true});
+    assert.equal(alerts.length,1);
   }finally{
-    JobRun.findByIdAndUpdate=originals.update;Job.findById=originals.find;
+    JobRun.findOneAndUpdate=originals.update;Job.findById=originals.find;
     service._applyJobOutcome=originals.apply;service._releaseLease=originals.release;
     notifier.jobNotification=originals.notification;
   }
+});
+
+
+test('watch creation rejects another account workspace before scheduling or lookup',async()=>{
+  const Workspace=require('../models/Workspace');const original=Workspace.exists;
+  const count=Job.countDocuments;Job.countDocuments=async()=>0;
+  const workspaceId=new mongoose.Types.ObjectId().toString();
+  Workspace.exists=async query=>query.owner==='owner' && query._id===workspaceId ? {_id:workspaceId} : null;
+  const params={workspaceId,trigger:{type:'schedule',cron:'0 * * * *',timezone:'UTC'},actionType:'releaseWatch',releaseWatch:config};
+  try {
+    await assert.rejects(service._prepareJob({...params,userId:'other'}),{code:'WORKSPACE_NOT_FOUND'});
+    assert.equal((await service._prepareJob({...params,userId:'owner'})).workspaceId,workspaceId);
+  }finally{Workspace.exists=original;Job.countDocuments=count;}
 });

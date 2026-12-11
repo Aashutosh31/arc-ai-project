@@ -27,6 +27,9 @@ module.exports.searchEvidence = (raw) => {
   if (!result || typeof result !== 'object') return null;
   return {
     success: result.success === true,
+    ...(['completed', 'no_results', 'timeout', 'rate_limit', 'provider_error', 'repository_required', 'cancelled'].includes(result.status) ? { status: result.status } : {}),
+    ...(result.version ? { version: String(result.version).slice(0, 200) } : {}),
+    ...(typeof result.url === 'string' && /^https:\/\/(github\.com|en\.wikipedia\.org)\//.test(result.url) ? { url: result.url.slice(0, 1000) } : {}),
     ...(result.title ? { title: String(result.title).slice(0, 300) } : {}),
     ...(result.source ? { source: String(result.source).slice(0, 120) } : {}),
     ...(result.summary ? { summary: String(result.summary).slice(0, 1000) } : {}),

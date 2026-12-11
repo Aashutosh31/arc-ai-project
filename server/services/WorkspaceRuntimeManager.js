@@ -41,9 +41,10 @@ class WorkspaceRuntimeManager {
         const Execution = require('../models/Execution');
 
         const selector = { userId: userId, workspaceId: { $in: [null, undefined] } };
+        const ownedIds = await Conversation.find(selector).distinct('_id');
         await Promise.all([
           Conversation.updateMany(selector, { $set: { workspaceId: ws._id } }),
-          Message.updateMany({ workspaceId: { $in: [null, undefined] }, $or: [{ userId }, { conversationId: { $exists: true } }] }, { $set: { workspaceId: ws._id } }),
+          Message.updateMany({ workspaceId: { $in: [null, undefined] }, conversationId: { $in: ownedIds } }, { $set: { workspaceId: ws._id } }),
           AIMemory.updateMany({ userId: userId, workspaceId: { $in: [null, undefined] } }, { $set: { workspaceId: ws._id } }),
           UserFact.updateMany({ userId: userId, workspaceId: { $in: [null, undefined] } }, { $set: { workspaceId: ws._id } }),
           Execution.updateMany({ userId: userId, workspaceId: { $in: [null, undefined] } }, { $set: { workspaceId: ws._id } })

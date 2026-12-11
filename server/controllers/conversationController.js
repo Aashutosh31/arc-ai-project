@@ -1,6 +1,5 @@
 const Conversation = require('../models/Conversation');
 const Message = require('../models/Message');
-const LLMRouter = require('../lib/llm/LLMRouter');
 const mongoose = require('mongoose');
 const { getActor, isGuestActor } = require('../lib/actor');
 const { findOwnedConversation,
@@ -31,11 +30,9 @@ const isValidObjectId = (value) => mongoose.Types.ObjectId.isValid(String(value 
 // Ownership lookup lives in server/lib/conversationAccess.js — ONE authoritative
 // resolver shared with the Socket.IO AI path (server/index.js → AIService).
 // The REST layer is the reference consumer, not a second implementation: a
-// workspace-scoped miss is retried without the workspace filter (still scoped
-// to the actor) so conversations stored before workspace attribution stay
-// reachable instead of 404ing. Cross-actor access still misses → 404, because
-// the workspace filter is attribution, not the security boundary; actor scoping
-// is. Malformed ids are indistinguishable from nonexistent ones by design.
+// workspace-scoped miss may recover an owned legacy conversation without a
+// workspace, but never one assigned to another workspace. Cross-actor and
+// wrong-workspace access return the same not-found response.
 
 const rejectInvalidWorkspace = (res, workspaceId) => {
   if (workspaceId && !isValidObjectId(workspaceId)) {
@@ -43,27 +40,6 @@ const rejectInvalidWorkspace = (res, workspaceId) => {
     return true;
   }
   return false;
-};
-
-const toFallbackTitle = (rawText) => {
-  const cleaned = String(rawText || '')
-    .replace(/\s+/g, ' ')
-    .replace(/[\n\r\t]+/g, ' ')
-    .replace(/["'`]/g, '')
-    .trim();
-
-  if (!cleaned) return 'New Conversation';
-
-  const words = cleaned
-    .split(' ')
-    .map((word) => word.replace(/[^a-zA-Z0-9:-]/g, ''))
-    .filter(Boolean)
-    .slice(0, 6);
-
-  if (words.length === 0) return 'New Conversation';
-
-  const titled = words.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`);
-  return titled.join(' ').slice(0, 80);
 };
 
 // Get all conversations for a user
@@ -78,7 +54,7 @@ exports.getConversations = async (req, res) => {
 
     const conversations = await Conversation.find(query)
       .sort({ updatedAt: -1 })
-      .select('_id title createdAt updatedAt lastMessage pinned messageCount')
+      .select('_id title titleRevision workspaceId createdAt updatedAt lastMessage pinned messageCount')
       .lean();
 
     res.json(conversations);
@@ -100,9 +76,9 @@ exports.createConversation = async (req, res) => {
     // Users always get a resolved workspace so later workspace-filtered reads
     // match what was stored (same as the Socket/AI path). Guests stay null.
     let workspaceId = requestedWorkspaceId;
-    if (!workspaceId && actor && !isGuestActor(actor)) {
+    if (actor && !isGuestActor(actor)) {
       try {
-        const resolved = await workspaceRuntime.resolveWorkspace({ userId, workspaceId: null });
+        const resolved = await workspaceRuntime.resolveWorkspace({ userId, workspaceId: requestedWorkspaceId });
         workspaceId = resolved?._id || null;
       } catch (resolveErr) {
         console.warn('[Conversations] workspace auto-resolve failed, storing without workspace:', resolveErr?.message || resolveErr);
@@ -113,7 +89,8 @@ exports.createConversation = async (req, res) => {
     const conversation = new Conversation({
       userId,
       workspaceId,
-      title
+      title,
+      titleSource: title === 'New Conversation' ? 'auto' : 'manual'
     });
 
     await conversation.save();
@@ -272,11 +249,18 @@ exports.updateConversation = async (req, res) => {
       return res.status(404).json({ error: 'Conversation not found', code: 'CONVERSATION_NOT_FOUND' });
     }
 
-    if (typeof title === 'string') conversation.title = title;
-    if (typeof pinned === 'boolean') conversation.pinned = pinned;
-
-    await conversation.save();
-    res.json(conversation);
+    const changes = {};
+    if (typeof title === 'string') {
+      changes.title = title.trim().slice(0, 100) || 'New Conversation';
+      changes.titleSource = 'manual';
+    }
+    if (typeof pinned === 'boolean') changes.pinned = pinned;
+    const updated = await Conversation.findOneAndUpdate(
+      { _id: conversation._id, userId, workspaceId: conversation.workspaceId || null },
+      { $set: changes, ...(typeof title === 'string' ? { $inc: { titleRevision: 1 } } : {}) },
+      { new: true });
+    if (typeof title === 'string') require('../lib/conversationTitle').notify(updated);
+    res.json(updated);
   } catch (err) {
     console.error('Error updating conversation:', err);
     res.status(500).json({ error: 'Failed to update conversation', code: 'SERVER_ERROR' });
@@ -313,9 +297,11 @@ exports.deleteConversation = async (req, res) => {
 // conversation update can only land on a conversation the actor owns.
 exports.addMessage = async (userId, conversationId, role, content, metadata = {}, workspaceId = null) => {
   try {
+    const owned = await findOwnedConversation(userId, conversationId, workspaceId);
+    if (!owned) throw new Error('Conversation not found');
     const message = new Message({
-      conversationId,
-      workspaceId,
+      conversationId: owned._id,
+      workspaceId: owned.workspaceId || null,
       role,
       content,
       provider: metadata.provider || null,
@@ -330,6 +316,7 @@ exports.addMessage = async (userId, conversationId, role, content, metadata = {}
     });
 
     await message.save();
+    if (role === 'user') await exports.generateConversationTitle(userId, conversationId);
 
     // Sync Phase A ([planning 05]): durable messages from the REST primitive
     // fan out to the actor's other devices too (no origin socket to exclude).
@@ -352,84 +339,5 @@ exports.addMessage = async (userId, conversationId, role, content, metadata = {}
   }
 };
 
-// Generate conversation title using lightweight prompt (non-blocking).
-// Owner-scoped: the actor id is bound at request time, so the deferred write
-// can never retitle (or notify about) another actor's conversation.
-exports.generateConversationTitle = async (userId, conversationId, firstUserMessage) => {
-  try {
-    // Don't block the main response - run async
-    setImmediate(async () => {
-      try {
-        const conversation = await Conversation.findOne({ _id: conversationId, userId });
-        if (!conversation || conversation.title !== 'New Conversation') {
-          return; // Already has custom title, not owned, or doesn't exist
-        }
-
-        // Use lightweight provider route for title generation only
-        const router = new LLMRouter();
-        const titlePrompt = `Generate a concise 5-7 word title for this AI conversation.
-Return ONLY the title, with no quotes and no punctuation at the end.`;
-
-        const result = await router.generate({
-          preferredProvider: 'groq',
-          stream: false,
-          temperature: 0.2,
-          maxTokens: 18,
-          systemPrompt: titlePrompt,
-          messages: [
-            {
-              role: 'user',
-              content: `User message: ${String(firstUserMessage || '').slice(0, 220)}`
-            }
-          ],
-          tools: []
-        });
-
-        const generatedTitle = String(result?.text || '')
-          .replace(/[\n\r]+/g, ' ')
-          .replace(/^['"`]+|['"`]+$/g, '')
-          .trim();
-
-        const finalTitle =
-          generatedTitle && generatedTitle.length >= 3 && generatedTitle.length < 100
-            ? generatedTitle
-            : toFallbackTitle(firstUserMessage);
-        
-        conversation.title = finalTitle;
-        await conversation.save();
-        console.log(`Generated title: "${finalTitle}"`);
-
-        // Notify active sockets for realtime sidebar updates
-        try {
-          const userSockets = global.connectedSockets?.get(String(conversation.userId));
-          if (userSockets && typeof userSockets.forEach === 'function') {
-            userSockets.forEach((socket) => {
-              socket.emit('ai:conversation:title', {
-                conversationId: String(conversation._id),
-                title: finalTitle,
-                workspaceId: conversation.workspaceId ? String(conversation.workspaceId) : null
-              });
-            });
-          }
-        } catch (socketErr) {
-          console.warn('Title socket notification failed:', socketErr?.message || socketErr);
-        }
-      } catch (err) {
-        console.warn('Title generation failed (non-blocking):', err.message);
-
-        // Last-resort fallback title if generation fails entirely
-        try {
-          const conversation = await Conversation.findOne({ _id: conversationId, userId });
-          if (conversation && conversation.title === 'New Conversation') {
-            conversation.title = toFallbackTitle(firstUserMessage);
-            await conversation.save();
-          }
-        } catch (fallbackErr) {
-          console.warn('Fallback title write failed:', fallbackErr.message);
-        }
-      }
-    });
-  } catch (err) {
-    console.warn('Title generation setup failed:', err.message);
-  }
-};
+// Persist a fallback on acceptance; bounded enrichment cannot overwrite a rename.
+exports.generateConversationTitle = require('../lib/conversationTitle').initialize;

@@ -4942,7 +4942,8 @@ class AIService {
           },
         });
         turnDelivery.bind(userWrite);
-        void userWrite.then((userDoc) => {
+        void userWrite.then(async (userDoc) => {
+            await require("../controllers/conversationController").generateConversationTitle(userId, conversationId);
             deliverTurnAck({
               accepted: true,
               conversationId: String(conversationId),
@@ -8130,7 +8131,7 @@ class AIService {
 
             console.log("[Planner] Before tool execution:", {
               tool: functionName,
-              args,
+              argumentKeys: Object.keys(args || {}),
             });
 
             const toolResult = await TaskExecutor.executeTool(
@@ -8186,7 +8187,7 @@ class AIService {
 
             console.log("[Planner] After tool execution payload:", {
               tool: functionName,
-              payload: finalToolResult,
+              success: finalToolResult?.success === true,
             });
 
             if (finalToolResult.clientAction && socket) {
@@ -8584,37 +8585,12 @@ class AIService {
                 deliveryTiming.providerStartAt,
             });
 
-            const messageCount = await Message.countDocuments({
-              conversationId,
-            });
-            if (messageCount === 2) {
-              const conversationCtrl = require("../controllers/conversationController");
-              conversationCtrl.generateConversationTitle(
-                userId,
-                conversationId,
-                text || "",
-              );
-            }
           } catch (err) {
             console.error(
               "[AIService] Error saving conversation message:",
               err,
             );
           }
-        }
-      }
-
-      if (conversationId && !isGuest && socket && socket.isInterrupted) {
-        const interruptedTitleSeed = String(
-          assistantDraftContent || finalOutputText || "",
-        ).trim();
-        if (interruptedTitleSeed.length >= 24) {
-          const conversationCtrl = require("../controllers/conversationController");
-          conversationCtrl.generateConversationTitle(
-            userId,
-            conversationId,
-            `${text || ""} ${interruptedTitleSeed}`.trim(),
-          );
         }
       }
 

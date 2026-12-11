@@ -6,6 +6,7 @@ const { randomUUID } = require('crypto');
 const Job = require('../models/Job');
 const githubRelease = require('../lib/jobs/githubRelease');
 const JobRun = require('../models/JobRun');
+const Workspace = require('../models/Workspace');
 const Execution = require('../models/Execution');
 const TaskPlanner = require('./TaskPlanner');
 const { normalizeTrigger, computeNextRun, describeTrigger } = require('../lib/jobs/schedule');
@@ -255,6 +256,9 @@ class JobService {
     }
 
     const scopedWorkspaceId = normalizeWorkspaceId(workspaceId);
+    if (scopedWorkspaceId && !await Workspace.exists({ _id: scopedWorkspaceId, owner: userId, 'metadata.archived': { $ne: true } })) {
+      throw fail('WORKSPACE_NOT_FOUND', 'Workspace not found.');
+    }
     const actionKind = normalizeActionType(actionType);
     const notifyPrefs = notifyOn && typeof notifyOn === 'object' ? notifyOn : {};
     const normalizedTrigger = normalizeTrigger(trigger, { now: new Date() });
@@ -703,6 +707,8 @@ class JobService {
         if (!githubRelease.scope().ok) throw new Error('Watch permission scope is not allowed.');
         if (job.riskCeiling !== 'read') throw new Error('Release watches require read-only scope.');
         githubRelease.validate(job.action.releaseWatch);
+        if (job.workspaceId && !await Workspace.exists({ _id: job.workspaceId, owner: job.userId, 'metadata.archived': { $ne: true } }))
+          throw fail('WORKSPACE_NOT_FOUND', 'Workspace not found.');
         const snapshot = await Job.findById(job._id).lean();
         if (!snapshot || snapshot.status !== 'ACTIVE') throw new Error('Watch is not active.');
         const release = await githubRelease.observe(job.action.releaseWatch);
@@ -962,8 +968,8 @@ class JobService {
 
   async _finalizeRun(job, run, { status, summary = '', error = null, evidence = [], executionId = null, notify = true }) {
     const finishedAt = new Date();
-    const updated = await JobRun.findByIdAndUpdate(
-      run._id,
+    const updated = await JobRun.findOneAndUpdate(
+      { _id: run._id, jobId: job._id, userId: job.userId, status: 'RUNNING' },
       {
         $set: {
           status,
@@ -978,6 +984,8 @@ class JobService {
       { new: true }
     ).lean();
 
+    // A retry cannot re-notify or rewrite a terminal occurrence.
+    if (!updated) return null;
     await this._applyJobOutcome(job, status, error);
     await this._releaseLease(job._id);
 

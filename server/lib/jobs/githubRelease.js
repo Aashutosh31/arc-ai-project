@@ -11,22 +11,7 @@ const validate = (watch) => {
 };
 async function observe(watch, fetcher = fetch) {
   const config = validate(watch);
-  const base = `https://api.github.com/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}`;
-  const options = { method:'GET', redirect:'error', signal:AbortSignal.timeout(10000),
-    headers:{Accept:'application/vnd.github+json','User-Agent':'ARC-AI-release-watch'} };
-  const repository = await fetcher(base, options);
-  if (!repository.ok) throw new Error(`GitHub repository lookup failed (${repository.status}).`);
-  const info = await repository.json();
-  if (info.private !== false || info.visibility && info.visibility !== 'public')
-    throw new Error('Only public GitHub repositories are supported.');
-  const response = await fetcher(`${base}/releases/latest`, options);
-  if (response.status === 404) return {id:'none', tag:'No published release'};
-  if (!response.ok) throw new Error(`GitHub release lookup failed (${response.status}).`);
-  const release = await response.json();
-  if (!Number.isSafeInteger(release.id) || release.id <= 0 || typeof release.tag_name !== 'string' ||
-      !release.tag_name || release.draft || release.prerelease)
-    throw new Error('Invalid latest published release response.');
-  return {id:String(release.id),tag:release.tag_name.slice(0,200)};
+  return require('../publicGithubRelease').lookup(config, { fetcher });
 }
 module.exports = {validate,observe};
 

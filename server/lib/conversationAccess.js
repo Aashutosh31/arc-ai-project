@@ -9,11 +9,9 @@
 //     conversation._id  == the requested conversationId   AND
 //     conversation.userId == the AUTHENTICATED actor id    (the authority)
 //
-// The workspace relationship is an attribution filter, never the security
-// boundary: a workspace-scoped miss retries without the workspace filter
-// (still actor-scoped) so conversations stored before workspace attribution
-// stay reachable. A client-asserted workspaceId can therefore never widen
-// access — it can only narrow a lookup that the actor already owns.
+// An explicit workspace scopes attributed conversations. A scoped miss may
+// recover only a legacy document with no workspace, always owned by the actor.
+// This preserves old conversations without admitting another assigned workspace.
 //
 // Never trusted as identity: client userId / ownerId / workspaceId, and a bare
 // conversationId. Identity always comes from the canonical actor
@@ -53,7 +51,7 @@ const findOwnedConversation = async (userId, conversationId, workspaceId) => {
     const scoped = await Conversation.findOne({ ...filter, workspaceId });
     if (scoped) return scoped;
   }
-  return Conversation.findOne(filter);
+  return Conversation.findOne(workspaceId ? { ...filter, workspaceId: null } : filter);
 };
 
 const isConversationOwned = async (userId, conversationId) => {
