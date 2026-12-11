@@ -56,9 +56,8 @@ const OperatorPolicySchema = new mongoose.Schema(
   { timestamps: false }
 );
 
-OperatorPolicySchema.pre('save', function (next) {
+OperatorPolicySchema.pre('save', function () {
   this.updatedAt = new Date();
-  next();
 });
 
 // mongoose.models guard: index.js and tests may both require this module in

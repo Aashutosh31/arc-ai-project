@@ -107,9 +107,8 @@ const JobSchema = new mongoose.Schema({
 JobSchema.index({ userId: 1, workspaceId: 1, updatedAt: -1 });
 JobSchema.index({ status: 1, nextRunAt: 1 });
 
-JobSchema.pre('save', function (next) {
+JobSchema.pre('save', function () {
   this.updatedAt = new Date();
-  next();
 });
 
 module.exports = mongoose.model('Job', JobSchema);

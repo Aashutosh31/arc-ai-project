@@ -44,9 +44,8 @@ const ExecutionSchema = new mongoose.Schema({
 // Plan history is queried per owner, newest first.
 ExecutionSchema.index({ userId: 1, updatedAt: -1 });
 
-ExecutionSchema.pre('save', function (next) {
+ExecutionSchema.pre('save', function () {
   this.updatedAt = new Date();
-  next();
 });
 
 module.exports = mongoose.model('Execution', ExecutionSchema);

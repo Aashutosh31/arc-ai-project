@@ -111,9 +111,8 @@ MessageSchema.index(
 );
 
 // Auto-update timestamp on save
-MessageSchema.pre('save', function (next) {
+MessageSchema.pre('save', function () {
   this.updatedAt = Date.now();
-  next();
 });
 
 module.exports = mongoose.model('Message', MessageSchema);

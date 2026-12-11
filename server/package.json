@@ -21,7 +21,6 @@
     "test:live": "node tests/runAll.js --include-live",
     "test:voice": "node tests/voiceSingleOwnerMode.test.js",
     "test:ownership": "node tests/conversationOwnership.security.test.js && node tests/conversationOwnership.socket.test.js && node tests/approvalSocketBinding.socket.test.js && node tests/approvalStore.test.js",
-
     "google:calendar:clear-stale": "node scripts/clearStaleGoogleCalendarTokens.js",
     "google:calendar:clear-stale:apply": "node scripts/clearStaleGoogleCalendarTokens.js --apply",
     "backfill:idempotency": "node scripts/backfillIdempotencyExpiresAt.js",
@@ -54,7 +53,7 @@
     "jsonwebtoken": "^9.0.2",
     "libsodium-wrappers": "^0.8.4",
     "marked": "^17.0.2",
-    "mongoose": "^8.19.1",
+    "mongoose": "9.13.4",
     "node-cron": "^4.2.1",
     "openai": "^7.10.0",
     "pdf-extraction": "^1.0.2",

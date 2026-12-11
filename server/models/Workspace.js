@@ -13,9 +13,8 @@ const WorkspaceSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
-WorkspaceSchema.pre('save', function (next) {
+WorkspaceSchema.pre('save', function () {
   this.updatedAt = new Date();
-  next();
 });
 
 module.exports = mongoose.model('Workspace', WorkspaceSchema);

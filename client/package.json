@@ -8,8 +8,9 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "test:jobs": "node tests/jobsPreview.test.mjs && node tests/releaseWatch.test.mjs",
     "test:conversation": "node tests/newConversation.test.mjs",
-    "test": "npm run test:conversation && npm run test:approvals && npm run test:voice-state && npm run test:voice",
+    "test": "npm run test:conversation && npm run test:jobs && npm run test:approvals && npm run test:voice-state && npm run test:voice",
     "test:approvals": "node tests/approvalUiState.test.mjs && node tests/approvalCardSource.test.mjs",
     "test:voice-state": "node tests/voiceOwnership.test.mjs",
     "test:voice": "node tests/voiceSingleOwner.test.mjs && node scripts/testVoiceMachine.js"
