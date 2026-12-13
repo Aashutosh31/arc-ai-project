@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import Icon from '../components/ui/Icon';
 import styled from 'styled-components';
 import { useSocket } from '../hooks/useSocket';
 import { API_URL } from '../config';
@@ -7,6 +8,7 @@ import { useWorkspace } from '../contexts/WorkspaceContext';
 import { useExecution } from '../contexts/ExecutionContext';
 import { useWorkspaceViewport } from '../hooks/useWorkspaceViewport';
 import { Sidebar } from '../components/Sidebar';
+import { getComposerState } from '../lib/composerState.js';
 import ChatInterface from '../components/ChatInterface.jsx';
 import ExecutionPanel from '../components/ExecutionPanel.jsx';
 import TaskHistory from '../components/TaskHistory.jsx';
@@ -37,8 +39,6 @@ const Page = styled.div`
   overflow: hidden;
 
   @media (max-width: 999px) {
-    height: auto;
-    min-height: 100vh;
     flex-direction: column;
   }
 `;
@@ -50,10 +50,8 @@ const MainContent = styled.div`
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-
-  @media (max-width: 999px) {
-    min-height: 100vh;
-  }
+  background: var(--background);
+  color: var(--foreground);
 `;
 
 const ChatHeader = styled.header`
@@ -61,11 +59,11 @@ const ChatHeader = styled.header`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  min-height: 60px;
+  padding: 8px clamp(12px, 2.5vw, 28px);
   border-bottom: 1px solid var(--border-subtle);
-  background: var(--surface-overlay);
-  backdrop-filter: blur(8px);
-  gap: 12px;
+  background: var(--background);
+  gap: 8px;
   z-index: 10;
 `;
 
@@ -80,8 +78,9 @@ const Hamburger = styled.button`
   display: none;
   width: 36px;
   height: 36px;
+  flex-shrink: 0;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 0;
   background: transparent;
   color: var(--foreground-muted);
   font-size: 18px;
@@ -99,7 +98,7 @@ const HeaderTitle = styled.div`
 
 const HeaderName = styled.h1`
   margin: 0;
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--foreground);
   white-space: nowrap;
@@ -108,52 +107,60 @@ const HeaderName = styled.h1`
 `;
 
 const HeaderMeta = styled.span`
-  font-size: 11px;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
   color: var(--foreground-subtle);
 `;
 
 const PaletteButton = styled.button`
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: transparent;
-  color: var(--foreground-subtle);
-  font-size: 11px;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--foreground-muted);
+  font-size: 12px;
   cursor: pointer;
-  transition: all 0.15s;
-  &:hover { color: var(--foreground); border-color: var(--border); }
-  @media (max-width: 640px) { display: none; }
+  &:hover { color: var(--foreground); background: var(--surface); }
+  @media (max-width: 640px) { .command-label { display: none; } }
 `;
 
 const HeaderRight = styled.div`
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 `;
 
-const StatusPill = styled.div`
+const ConnectionStatus = styled.div`
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: ${({ $on }) => ($on ? 'rgba(77,255,176,0.8)' : 'rgba(255,112,112,0.8)')};
-  @media (max-width: 480px) { display: none; }
+  color: var(--foreground-muted);
+  font-size: 12px;
+  @media (max-width: 480px) {
+    .connection-label {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+  }
 `;
 
 const StatusDot = styled.span`
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: ${({ $on }) => ($on ? 'var(--success)' : 'var(--destructive)')};
+  background: ${({ $state }) => ($state === 'Online' ? 'var(--success)' : $state === 'Offline' ? 'var(--destructive)' : 'var(--warning)')};
 `;
 
 const ChatArea = styled.div`
@@ -194,7 +201,7 @@ const ExecutionDrawer = styled.div`
 `;
 
 const DashboardPageContent = () => {
-  const { isConnected, authInfo, socket } = useSocket();
+  const { isConnected, connectionState, authInfo, socket } = useSocket();
   const { conversations, activeConversationId, createNewConversation } = useConversation();
   const { activeWorkspace } = useWorkspace();
   const { activeExecution, plans } = useExecution();
@@ -348,6 +355,7 @@ const DashboardPageContent = () => {
   const isDesktop = isDesktopWide || isDesktopCompact;
   const activeConversation = (conversations || []).find(c => String(c._id) === String(activeConversationId));
   const headerTitle = activeConversation?.title || 'New conversation';
+  const connection = getComposerState({ isConnected, connectionState }).connection;
 
   return (
     <Page>
@@ -363,29 +371,28 @@ const DashboardPageContent = () => {
         onOpenSettings={() => openSettings('account')}
         onOpenJobs={authInfo?.ready && authInfo?.authType !== 'guest' ? () => { setShowJobs(true); setSidebarDrawerOpen(false); } : null}
         onOpenTools={() => setShowTools(true)}
-        onOpenAccount={() => openSettings('account')}
         searchFocusToken={searchFocusToken}
       />
 
       <SidebarOverlay $open={sidebarDrawerOpen} onClick={() => setSidebarDrawerOpen(false)} />
 
-      <MainContent>
+      <MainContent className="arc-chat-chrome">
         <ChatHeader>
           <HeaderLeft>
-            <Hamburger onClick={() => setSidebarDrawerOpen(p => !p)} aria-label="Toggle sidebar">☰</Hamburger>
+            <Hamburger type="button" onClick={() => setSidebarDrawerOpen(p => !p)} aria-label="Toggle sidebar" aria-expanded={sidebarDrawerOpen}><Icon name="menu" size={18} /></Hamburger>
             <HeaderTitle>
               <HeaderName>{headerTitle}</HeaderName>
               <HeaderMeta>{activeWorkspace?.name || 'Default workspace'}</HeaderMeta>
             </HeaderTitle>
           </HeaderLeft>
           <HeaderRight>
-            <PaletteButton onClick={() => setShowCommandPalette(true)} aria-label="Open command palette">
-              ⌘ Commands
+            <PaletteButton type="button" onClick={() => setShowCommandPalette(true)} aria-label="Open command palette" title="Commands">
+              <Icon name="commands" /><span className="command-label">Commands</span>
             </PaletteButton>
-            <StatusPill $on={isConnected}>
-              <StatusDot $on={isConnected} />
-              {isConnected ? 'Online' : 'Offline'}
-            </StatusPill>
+            <ConnectionStatus title={connection}>
+              <StatusDot $state={connection} aria-hidden="true" />
+              <span className="connection-label">{connection}</span>
+            </ConnectionStatus>
             <AccountMenu
               authInfo={authInfo}
               googleConnected={googleConnected}

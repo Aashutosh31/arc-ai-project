@@ -44,19 +44,19 @@ const TimelineItem = styled.div`
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: linear-gradient(135deg, var(--primary), var(--accent));
-    box-shadow: 0 0 10px rgba(var(--primary-rgb), 0.6);
+    background: var(--primary);
+
   }
 `;
 
 const TimelineVersion = styled.div`
   display: inline-block;
   font-family: ui-monospace, SFMono-Regular, 'Fira Code', Menlo, Consolas, monospace;
-  font-size: 11.5px;
+  font-size: var(--text-small);
   font-weight: 700;
   letter-spacing: 0.05em;
   color: var(--primary-foreground);
-  background: linear-gradient(135deg, var(--primary), var(--accent));
+  background: var(--primary);
   padding: 3px 9px;
   border-radius: 6px;
   margin-bottom: 8px;
@@ -70,7 +70,7 @@ const TimelineTitle = styled.h3`
 `;
 
 const TimelineText = styled.p`
-  font-size: 14px;
+  font-size: var(--text-label);
   line-height: 1.65;
   color: var(--foreground-muted);
   margin: 0;
@@ -108,7 +108,7 @@ const AuthorCard = styled.div`
   margin-top: 24px;
   padding: 26px;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-elevated);
   border: 1px solid rgba(var(--primary-rgb), 0.16);
   display: flex;
   flex-wrap: wrap;
@@ -124,7 +124,7 @@ const AuthorInfo = styled.div`
     color: var(--foreground);
   }
   p {
-    font-size: 13.5px;
+    font-size: var(--text-small);
     color: var(--foreground-subtle);
     margin: 0;
     max-width: 440px;
@@ -144,10 +144,10 @@ const IconButton = styled.a`
   gap: 7px;
   padding: 9px 13px;
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--border);
   color: var(--foreground);
   text-decoration: none;
-  font-size: 12.5px;
+  font-size: var(--text-small);
   font-weight: 600;
   transition: all 0.2s ease;
 
@@ -163,7 +163,7 @@ const LicenseNote = styled.div`
   border-radius: var(--radius-md);
   background: rgba(184, 135, 255, 0.06);
   border: 1px solid rgba(184, 135, 255, 0.22);
-  font-size: 13.5px;
+  font-size: var(--text-small);
   line-height: 1.65;
   color: var(--foreground-muted);
 
@@ -176,14 +176,8 @@ const About = () => (
   <SeoPageLayout
     title="About ARC-AI | Real-Time AI Assistant with Memory and Automation"
     description="What ARC-AI is, how it evolved through the v0.11–v0.13 beta cycle to the v1.0.0 stable release, and who built it: a real-time assistant combining memory, web research, automation, and tool-driven execution."
-    eyebrow="About ARC-AI"
-    heroTitle="A practical AI assistant built to take action"
-    heroLead="ARC-AI is a real-time assistant for memory, research, automation, and tool-driven work — a MERN-stack agent built to feel like a useful product, not a generic chat window."
-    stats={[
-      { value: 'Product-first', label: 'Built to be understandable to users, teams, and search engines alike.' },
-      { value: 'Tool-driven', label: 'Combines model reasoning with live actions and system integrations.' },
-      { value: 'Actively evolving', label: 'v1.0.0 is the latest stable release, following the v0.11 → v0.13 beta cycle.' },
-    ]}
+    heroTitle="About ARC-AI"
+    heroLead="ARC-AI is an open source assistant that brings research, memory, and routine tasks into one workspace."
     ctaTitle="Browse the full feature set"
     ctaText="See how ARC-AI is organized into memory, research, automation, and architecture — or jump straight to the live demo."
   >

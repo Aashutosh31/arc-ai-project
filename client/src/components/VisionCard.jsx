@@ -25,7 +25,6 @@ const Card = styled.div`
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--surface-overlay);
-  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
   overflow: hidden;
 
@@ -43,7 +42,7 @@ const Header = styled.div`
   gap: 8px;
   padding: 9px 8px 9px 12px;
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -65,11 +64,11 @@ const HeaderButton = styled.button`
   border: none;
   background: transparent;
   color: var(--foreground-subtle);
-  font-size: 13px;
+  font-size: var(--text-small);
   cursor: pointer;
   padding: 4px 6px;
   border-radius: 6px;
-  &:hover { color: var(--foreground); background: rgba(255, 255, 255, 0.07); }
+  &:hover { color: var(--foreground); background: var(--surface-elevated); }
 `;
 
 const Body = styled.div`
@@ -94,7 +93,7 @@ const CollapsedBar = styled.div`
   align-items: center;
   gap: 8px;
   padding: 9px 12px;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--foreground-muted);
 `;
@@ -103,8 +102,8 @@ const QuestionForm = styled.form`
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
   border-radius: 11px;
   padding: 5px 5px 5px 10px;
   transition: border-color 0.15s;
@@ -118,7 +117,7 @@ const QuestionInput = styled.input`
   border: none;
   outline: none;
   color: var(--foreground);
-  font-size: 13px;
+  font-size: var(--text-small);
   font-family: inherit;
   &::placeholder { color: var(--foreground-subtle); }
 `;
@@ -130,7 +129,7 @@ const SmallButton = styled.button`
   border: none;
   background: ${({ $primary }) => ($primary ? 'var(--primary-hex)' : 'transparent')};
   color: ${({ $primary }) => ($primary ? 'var(--primary-foreground)' : 'rgba(255, 255, 255, 0.5)')};
-  font-size: 13px;
+  font-size: var(--text-small);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -141,7 +140,7 @@ const SmallButton = styled.button`
 `;
 
 const FrameHint = styled.div`
-  font-size: 11px;
+  font-size: var(--text-small);
   color: ${({ $ready, $warn }) => ($warn ? 'var(--warning)' : $ready ? 'rgba(var(--success-rgb), 0.75)' : 'rgba(255, 255, 255, 0.35)')};
   text-align: center;
 `;

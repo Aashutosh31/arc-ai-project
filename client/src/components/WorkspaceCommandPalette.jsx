@@ -5,8 +5,7 @@ const Overlay = styled.div`
   position: fixed;
   inset: 0;
   z-index: 1500;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(10px);
+  background: var(--scrim);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -17,8 +16,8 @@ const Palette = styled.div`
   width: min(720px, 100%);
   border-radius: 18px;
   border: 1px solid rgba(var(--primary-rgb), 0.25);
-  background: linear-gradient(180deg, rgba(13, 14, 32, 0.98), rgba(8, 10, 22, 0.98));
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 `;
 
@@ -29,7 +28,7 @@ const Header = styled.div`
 
 const Title = styled.h3`
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-label);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent-soft);
@@ -38,7 +37,7 @@ const Title = styled.h3`
 const Subtitle = styled.p`
   margin: 6px 0 0;
   color: var(--foreground-muted);
-  font-size: 12px;
+  font-size: var(--text-small);
 `;
 
 const Grid = styled.div`
@@ -58,7 +57,7 @@ const ActionButton = styled.button`
   padding: 14px 14px;
   border-radius: 14px;
   border: 1px solid rgba(var(--primary-rgb), 0.18);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-elevated);
   color: var(--foreground);
   cursor: pointer;
   transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
@@ -72,12 +71,12 @@ const ActionButton = styled.button`
 
 const ActionLabel = styled.div`
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--text-small);
 `;
 
 const ActionHint = styled.div`
   margin-top: 5px;
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--foreground-muted);
   line-height: 1.4;
 `;
@@ -85,7 +84,7 @@ const ActionHint = styled.div`
 const Footer = styled.div`
   padding: 0 14px 14px;
   color: var(--foreground-muted);
-  font-size: 12px;
+  font-size: var(--text-small);
 `;
 
 const WorkspaceCommandPalette = ({

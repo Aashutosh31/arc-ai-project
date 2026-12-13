@@ -4,7 +4,6 @@ import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import rehypeHighlight from 'rehype-highlight';
 import styled from 'styled-components';
-import 'highlight.js/styles/github-dark-dimmed.css';
 
 /**
  * Recursively extract plain text from a React node tree.
@@ -31,7 +30,7 @@ const extractLanguage = (className) => {
 };
 
 const MarkdownBody = styled.div`
-  font-size: 15px;
+  font-size: var(--text-body);
   line-height: 1.8;
   color: var(--foreground-muted);
   word-wrap: break-word;
@@ -54,8 +53,8 @@ const MarkdownBody = styled.div`
     letter-spacing: -0.01em;
     &:first-child { margin-top: 0; }
   }
-  h1 { font-size: 1.4em; padding-bottom: 0.3em; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
-  h2 { font-size: 1.22em; padding-bottom: 0.25em; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+  h1 { font-size: 1.4em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+  h2 { font-size: 1.22em; padding-bottom: 0.25em; border-bottom: 1px solid var(--border); }
   h3 { font-size: 1.1em; color: var(--accent-soft); }
   h4 { font-size: 1em; }
   h5, h6 { font-size: 0.92em; color: var(--foreground-subtle); }
@@ -94,7 +93,7 @@ const MarkdownBody = styled.div`
   blockquote {
     margin: 1em 0;
     padding: 0.7em 1.1em;
-    border-left: 3px solid rgba(var(--accent-soft-rgb), 0.5);
+    border-left: 3px solid var(--foreground-muted);
     background: rgba(var(--accent-soft-rgb), 0.03);
     border-radius: 0 8px 8px 0;
     color: var(--foreground-muted);
@@ -103,7 +102,7 @@ const MarkdownBody = styled.div`
 
   hr {
     border: none;
-    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    border-top: 1px solid var(--border);
     margin: 1.6em 0;
   }
 
@@ -112,7 +111,7 @@ const MarkdownBody = styled.div`
     min-width: 100%;
     border-collapse: collapse;
     margin: 0;
-    font-size: 13.5px;
+    font-size: var(--text-small);
     line-height: 1.55;
   }
   thead { background: rgba(var(--accent-soft-rgb), 0.05); }
@@ -126,11 +125,11 @@ const MarkdownBody = styled.div`
   }
   td {
     padding: 9px 14px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid var(--border);
     color: var(--foreground-muted);
     vertical-align: top;
   }
-  tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
+  tbody tr:hover td { background: var(--surface-elevated); }
   tbody tr:last-child td { border-bottom: none; }
 
   code {
@@ -141,17 +140,17 @@ const MarkdownBody = styled.div`
     padding: 0.15em 0.45em;
     border-radius: 5px;
     border: 1px solid rgba(var(--accent-soft-rgb), 0.1);
-    white-space: nowrap;
+    white-space: break-spaces;
+    overflow-wrap: anywhere;
   }
 
-  /* Intentionally fixed code surface: pairs with the static
-     highlight.js theme imported above so syntax colors stay readable. */
+  /* Code uses the same contrast roles as the surrounding conversation. */
   pre {
     margin: 1.1em 0;
     border-radius: var(--radius-md);
     overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(4, 6, 18, 0.92);
+    border: 1px solid var(--border);
+    background: var(--surface);
   }
 
   /* Wide-viewport breakout: code uses spare chat-area width beyond the
@@ -170,7 +169,7 @@ const MarkdownBody = styled.div`
     padding: 14px 16px;
     background: transparent;
     color: var(--foreground-muted);
-    font-size: 13px;
+    font-size: var(--text-small);
     line-height: 1.65;
     overflow-x: auto;
     border: none;
@@ -178,6 +177,13 @@ const MarkdownBody = styled.div`
     white-space: pre;
     tab-size: 2;
   }
+
+  .hljs-comment, .hljs-quote { color: var(--foreground-subtle); }
+  .hljs-keyword, .hljs-operator, .hljs-meta { color: var(--primary); }
+  .hljs-string, .hljs-regexp, .hljs-addition { color: var(--success); }
+  .hljs-number, .hljs-literal { color: var(--warning); }
+  .hljs-title, .hljs-attr, .hljs-type { color: var(--secondary); }
+  .hljs-deletion { color: var(--destructive); }
 
   input[type="checkbox"] {
     margin-right: 8px;
@@ -201,9 +207,9 @@ const TableScroll = styled.div`
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   margin: 1.1em 0;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.015);
+  background: var(--surface-elevated);
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
   &::-webkit-scrollbar { height: 6px; }
@@ -221,21 +227,21 @@ const CodeHeader = styled.div`
   align-items: center;
   justify-content: space-between;
   padding: 7px 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-elevated);
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
   font-family: 'SF Mono', 'Fira Code', Consolas, monospace;
   letter-spacing: 0.04em;
 `;
 
 const CopyButton = styled.button`
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-elevated);
   border: 1px solid var(--border);
   color: var(--foreground-muted);
   padding: 3px 10px;
   border-radius: 5px;
-  font-size: 11px;
+  font-size: var(--text-small);
   font-family: inherit;
   cursor: pointer;
   transition: all 0.15s;
@@ -269,7 +275,7 @@ const ExpandToggle = styled.button`
   color: var(--accent-soft);
   border-radius: 999px;
   padding: 6px 16px;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s;

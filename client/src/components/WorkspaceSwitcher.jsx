@@ -17,7 +17,7 @@ const Select = styled.select`
   background: var(--surface);
   color: var(--foreground);
   padding: 11px 12px;
-  font-size: 13px;
+  font-size: var(--text-small);
   outline: none;
 `;
 
@@ -29,7 +29,7 @@ const ActionRow = styled.div`
 
 const WorkspaceMeta = styled.div`
   color: var(--foreground-muted);
-  font-size: 12px;
+  font-size: var(--text-small);
   line-height: 1.45;
 `;
 
@@ -37,8 +37,7 @@ const Overlay = styled.div`
   position: fixed;
   inset: 0;
   z-index: 1700;
-  background: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(10px);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -49,8 +48,8 @@ const Modal = styled.div`
   width: min(460px, 100%);
   border-radius: 16px;
   border: 1px solid rgba(var(--primary-rgb), 0.28);
-  background: linear-gradient(180deg, var(--surface-elevated), var(--surface));
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 `;
 
@@ -64,13 +63,13 @@ const ModalTitle = styled.h4`
   color: var(--accent-soft);
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  font-size: 13px;
+  font-size: var(--text-small);
 `;
 
 const ModalSubtitle = styled.p`
   margin: 6px 0 0;
   color: var(--foreground-muted);
-  font-size: 12px;
+  font-size: var(--text-small);
 `;
 
 const ModalBody = styled.div`
@@ -85,7 +84,7 @@ const FieldLabel = styled.label`
   flex-direction: column;
   gap: 6px;
   color: var(--foreground);
-  font-size: 12px;
+  font-size: var(--text-small);
 `;
 
 const ModalActions = styled.div`
@@ -96,13 +95,13 @@ const ModalActions = styled.div`
 `;
 
 const InlineError = styled.div`
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--destructive-soft);
 `;
 
 const CurrentName = styled.div`
   color: var(--accent-soft);
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;

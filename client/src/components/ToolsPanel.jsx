@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import Icon from './ui/Icon';
 import styled from 'styled-components';
 import { Button as UiButton, Input as UiInput, Badge } from './ui';
 
@@ -60,8 +61,7 @@ const Overlay = styled.div`
   position: fixed;
   inset: 0;
   z-index: 1500;
-  background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(10px);
+  background: var(--scrim);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -75,8 +75,8 @@ const Panel = styled.div`
   flex-direction: column;
   border-radius: 16px;
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--surface-elevated), var(--surface));
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 `;
 
@@ -95,7 +95,7 @@ const Title = styled.h3`
 const Subtitle = styled.p`
   margin: 6px 0 0;
   color: var(--foreground-subtle);
-  font-size: 12.5px;
+  font-size: var(--text-small);
   line-height: 1.55;
 `;
 
@@ -112,7 +112,7 @@ const CategoryLabel = styled.div`
   font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(var(--accent-soft-rgb), 0.5);
+  color: var(--foreground-muted);
   font-weight: 700;
   &:first-child { padding-top: 4px; }
 `;
@@ -125,7 +125,7 @@ const ToolRow = styled.div`
   border-radius: 9px;
   border: 1px solid transparent;
   transition: all 0.15s;
-  &:hover { background: rgba(255, 255, 255, 0.03); border-color: var(--border-subtle); }
+  &:hover { background: var(--surface-elevated); border-color: var(--border-subtle); }
 `;
 
 const ToolIcon = styled.span`
@@ -137,7 +137,7 @@ const ToolIcon = styled.span`
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: var(--text-label);
   flex-shrink: 0;
 `;
 
@@ -147,7 +147,7 @@ const ToolMain = styled.div`
 `;
 
 const ToolName = styled.div`
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 650;
   color: var(--foreground);
   font-family: 'SF Mono', Consolas, monospace;
@@ -158,20 +158,11 @@ const ToolName = styled.div`
 `;
 
 const ToolAbout = styled.div`
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--foreground-muted);
   margin-top: 3px;
   line-height: 1.55;
 `;
-
-const CATEGORY_ICONS = {
-  'Web & Research': '🌐',
-  Communication: '💬',
-  'Calendar & Reminders': '📅',
-  Memory: '🧠',
-  Media: '🎵',
-  'System & Compute': '⚙️',
-};
 
 const ToolsPanel = ({ isOpen, onClose, onUseExample, googleConnected, whatsappConnected }) => {
   const [query, setQuery] = useState('');
@@ -231,7 +222,7 @@ const ToolsPanel = ({ isOpen, onClose, onUseExample, googleConnected, whatsappCo
                 const req = requirementState(t);
                 return (
                   <ToolRow key={t.name}>
-                    <ToolIcon>{CATEGORY_ICONS[cat] || '🔧'}</ToolIcon>
+                    <ToolIcon><Icon name="tools" /></ToolIcon>
                     <ToolMain>
                       <ToolName>
                         {t.name}

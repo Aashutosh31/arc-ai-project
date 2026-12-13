@@ -7,16 +7,15 @@ const ModalOverlay = styled.div`
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  backdrop-filter: blur(4px);
 `;
 
 const ModalContainer = styled.div`
-  background: linear-gradient(135deg, var(--surface) 0%, var(--surface-elevated) 100%);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 40px;
@@ -35,7 +34,7 @@ const Title = styled.h2`
 
 const Message = styled.p`
   color: var(--foreground-muted);
-  font-size: 14px;
+  font-size: var(--text-label);
   line-height: 1.6;
   margin: 0 0 24px 0;
   font-weight: 400;
@@ -51,7 +50,7 @@ const InfoBox = styled.div`
 
 const InfoLabel = styled.p`
   color: var(--foreground-muted);
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
   text-transform: uppercase;
   margin: 0 0 4px 0;
@@ -60,7 +59,7 @@ const InfoLabel = styled.p`
 
 const InfoText = styled.p`
   color: var(--accent-soft);
-  font-size: 13px;
+  font-size: var(--text-small);
   margin: 0;
   word-break: break-all;
   font-family: 'Monaco', 'Courier New', monospace;
@@ -78,7 +77,7 @@ const PrimaryButton = styled.button`
   padding: 12px 24px;
   border: none;
   border-radius: var(--radius-sm);
-  font-size: 14px;
+  font-size: var(--text-label);
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -86,12 +85,12 @@ const PrimaryButton = styled.button`
   display: inline-block;
   text-align: center;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: linear-gradient(135deg, #64c8ff 0%, #4ba3d9 100%);
-  color: #0f1729;
+  background: var(--primary);
+  color: var(--primary-foreground);
 
   &:hover {
     transform: translateY(-2px);
-    background: linear-gradient(135deg, #7ed5ff 0%, #5bb0e8 100%);
+    filter: brightness(1.08);
     box-shadow: 0 8px 20px rgba(100, 200, 255, 0.3);
   }
 

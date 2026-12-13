@@ -55,9 +55,8 @@ const Pill = styled.div`
   border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--surface-overlay);
-  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
-  font-size: 12.5px;
+  font-size: var(--text-small);
   color: var(--foreground-muted);
   max-width: 100%;
 `;
@@ -75,7 +74,7 @@ const StatusDot = styled.span`
   border-radius: 50%;
   flex-shrink: 0;
   background: ${({ $color }) => $color};
-  box-shadow: 0 0 8px ${({ $color }) => $color};
+
   ${({ $pulse }) => $pulse && css`animation: ${thinkPulse} 1.2s ease-in-out infinite;`}
 `;
 
@@ -85,8 +84,8 @@ const RoundButton = styled.button`
   border-radius: 50%;
   border: 1px solid ${({ $active }) => ($active ? 'rgba(var(--primary-rgb), 0.45)' : 'rgba(255, 255, 255, 0.12)')};
   background: ${({ $active }) => ($active ? 'rgba(var(--primary-rgb), 0.12)' : 'rgba(255, 255, 255, 0.04)')};
-  color: ${({ $active }) => ($active ? 'var(--primary-hex)' : 'rgba(255, 255, 255, 0.6)')};
-  font-size: 14px;
+  color: ${({ $active }) => ($active ? 'var(--primary-hex)' : 'var(--foreground-muted)')};
+  font-size: var(--text-label);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -105,13 +104,13 @@ const CloseButton = styled.button`
   border: none;
   background: transparent;
   color: var(--foreground-subtle);
-  font-size: 13px;
+  font-size: var(--text-small);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  &:hover { color: var(--foreground); background: rgba(255, 255, 255, 0.07); }
+  &:hover { color: var(--foreground); background: var(--surface-elevated); }
 `;
 
 const ExpandedCard = styled.div`
@@ -123,8 +122,7 @@ const ExpandedCard = styled.div`
   border-radius: 18px;
   border: 1px solid rgba(var(--primary-rgb), 0.16);
   background: var(--surface-overlay);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-md), 0 0 24px rgba(var(--primary-rgb), 0.06);
+  box-shadow: var(--shadow-md);
   width: 240px;
   max-width: 100%;
 `;
@@ -144,7 +142,7 @@ const OrbGlow = styled.div`
   border-radius: 999px;
   background: var(--primary-hex);
   opacity: 0.3;
-  box-shadow: 0 0 30px rgba(var(--primary-rgb), 0.55);
+
   animation: ${pulse} 1.8s cubic-bezier(0.2, 0, 0.2, 1) infinite;
 `;
 
@@ -160,7 +158,7 @@ const OrbButton = styled.button`
   align-items: center;
   justify-content: center;
   background: var(--primary-hex);
-  box-shadow: 0 0 24px rgba(var(--primary-rgb), 0.5);
+
   color: var(--foreground);
   transition: filter 0.15s;
   &:hover { filter: brightness(1.12); }
@@ -170,9 +168,9 @@ const OrbButton = styled.button`
 
 const Transcript = styled.p`
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-style: italic;
-  color: rgba(var(--accent-soft-rgb), 0.85);
+  color: var(--accent-soft);
   text-align: center;
   max-width: 100%;
   overflow: hidden;
@@ -195,8 +193,8 @@ const MuteButton = styled.button`
   border-radius: 999px;
   border: 1px solid ${({ $muted }) => ($muted ? 'rgba(var(--warning-rgb), 0.4)' : 'rgba(255, 255, 255, 0.12)')};
   background: ${({ $muted }) => ($muted ? 'rgba(var(--warning-rgb), 0.08)' : 'rgba(255, 255, 255, 0.04)')};
-  color: ${({ $muted }) => ($muted ? 'var(--warning)' : 'rgba(255, 255, 255, 0.6)')};
-  font-size: 11.5px;
+  color: ${({ $muted }) => ($muted ? 'var(--warning)' : 'var(--foreground-muted)')};
+  font-size: var(--text-small);
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s;

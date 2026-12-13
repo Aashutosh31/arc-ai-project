@@ -6,7 +6,7 @@
  * the single source is shared/themes.json, also consumed by the server
  * changeTheme tool. No token values here, no competing engine.
  */
-import catalog from '../../../shared/themes.json';
+import catalog from '../../../shared/themes.json' with { type: 'json' };
 
 export const DEFAULT_THEME_ID = catalog.defaultId;
 
@@ -27,3 +27,14 @@ export const listThemes = () =>
   }));
 
 export const getThemeMeta = (id) => BY_ID.get(id) || BY_ID.get(DEFAULT_THEME_ID);
+
+
+const EVERYDAY = ['default', 'arc-light', 'nord', 'forest'];
+
+export const themeGroups = () => {
+  const themes = listThemes();
+  return [
+    { name: 'Everyday', themes: EVERYDAY.map(id => themes.find(theme => theme.id === id)) },
+    { name: 'Expressive', themes: themes.filter(theme => !EVERYDAY.includes(theme.id)) },
+  ];
+};

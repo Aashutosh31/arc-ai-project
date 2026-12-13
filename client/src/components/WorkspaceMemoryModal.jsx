@@ -7,8 +7,7 @@ const Overlay = styled.div`
   position: fixed;
   inset: 0;
   z-index: 1600;
-  background: rgba(0, 0, 0, 0.68);
-  backdrop-filter: blur(12px);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -22,8 +21,8 @@ const Panel = styled.div`
   flex-direction: column;
   border-radius: 18px;
   border: 1px solid rgba(var(--primary-rgb), 0.22);
-  background: linear-gradient(180deg, rgba(13, 14, 32, 0.98), rgba(7, 8, 18, 0.98));
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 `;
 
@@ -47,12 +46,12 @@ const Title = styled.h3`
 const Subtext = styled.p`
   margin: 6px 0 0;
   color: var(--foreground-muted);
-  font-size: 12px;
+  font-size: var(--text-small);
 `;
 
 const CloseButton = styled.button`
   border: 1px solid rgba(var(--primary-rgb), 0.25);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-elevated);
   color: var(--foreground);
   width: 40px;
   height: 40px;
@@ -73,14 +72,14 @@ const Body = styled.div`
 
 const Sidebar = styled.div`
   padding: 16px;
-  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 12px;
 
   @media (max-width: 900px) {
     border-right: none;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid var(--border);
   }
 `;
 
@@ -97,16 +96,16 @@ const ToggleRow = styled.label`
   gap: 10px;
   padding: 12px 14px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-elevated);
   border: 1px solid rgba(var(--primary-rgb), 0.12);
   color: var(--foreground-muted);
-  font-size: 13px;
+  font-size: var(--text-small);
 `;
 
 const MemoryCard = styled.div`
   border-radius: 14px;
   border: 1px solid rgba(var(--primary-rgb), 0.12);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-elevated);
   padding: 14px;
   margin-bottom: 12px;
 `;
@@ -115,13 +114,13 @@ const SectionTitle = styled.h4`
   margin: 0 0 10px;
   color: var(--accent-soft);
   letter-spacing: 0.06em;
-  font-size: 12px;
+  font-size: var(--text-small);
   text-transform: uppercase;
 `;
 
 const Text = styled.div`
   color: var(--foreground-muted);
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -130,7 +129,7 @@ const Text = styled.div`
 const ItemMeta = styled.div`
   margin-top: 8px;
   color: var(--foreground-muted);
-  font-size: 11px;
+  font-size: var(--text-small);
 `;
 
 const ActionRow = styled.div`
@@ -142,11 +141,11 @@ const ActionRow = styled.div`
 
 const ActionButton = styled.button`
   border: 1px solid rgba(var(--primary-rgb), 0.22);
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--background);
   color: var(--foreground);
   border-radius: 10px;
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--text-small);
   cursor: pointer;
 
   &:disabled {
@@ -185,10 +184,10 @@ const Field = styled.input`
   box-sizing: border-box;
   border-radius: 10px;
   border: 1px solid rgba(var(--primary-rgb), 0.2);
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--background);
   color: var(--foreground);
   padding: 9px 10px;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-family: inherit;
 `;
 
@@ -199,26 +198,26 @@ const TextArea = styled.textarea`
   resize: vertical;
   border-radius: 10px;
   border: 1px solid rgba(var(--primary-rgb), 0.2);
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--background);
   color: var(--foreground);
   padding: 9px 10px;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-family: inherit;
 `;
 
 const Select = styled.select`
   border-radius: 10px;
   border: 1px solid rgba(var(--primary-rgb), 0.2);
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--background);
   color: var(--foreground);
   padding: 9px 10px;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-family: inherit;
 `;
 
 const ErrorText = styled.div`
-  color: #ff8f8f;
-  font-size: 12px;
+  color: var(--destructive);
+  font-size: var(--text-small);
 `;
 
 const MEMORY_LAYERS = ['profile', 'episodic', 'project', 'semantic', 'procedural', 'temporal'];

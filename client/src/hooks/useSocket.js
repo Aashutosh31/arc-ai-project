@@ -58,7 +58,7 @@ const releaseSocketListeners = (socket) => {
 };
 
 export const useSocket = () => {
-  const { socket, isConnected, authInfo, setAuthInfo } = useContext(SocketContext) || {}; 
+  const { socket, isConnected, connectionState, authInfo, setAuthInfo } = useContext(SocketContext) || {};
   const { activeWorkspaceId } = useWorkspace();
   const { addMessage, appendBotChunk, finishBotStream, markBotInterrupted, setIsProcessing, setIsStreaming, isInterruptedRef, setIsInterrupted, setMediaData, setAgentStatus, setProviderInfo, setIsSpeaking } = useChat();
   const { processStreamChunk, stop, stopSpeech } = useTextToSpeech();
@@ -494,6 +494,8 @@ export const useSocket = () => {
   useEffect(() => {
     if (!socket) return undefined;
     const onDisconnect = () => {
+      // Finish local streaming presentation. History still owns the saved outcome.
+      finishBotStream();
       cancelDrainWatch();
       voiceOwnershipRef.current.reset();
       markVoiceSpeaking(false);
@@ -516,7 +518,7 @@ export const useSocket = () => {
       try { socket.off('disconnect', onDisconnect); } catch { /* ignore */ }
       try { socket.off('connect', onReconnect); } catch { /* ignore */ }
     };
-  }, [socket]);
+  }, [socket, finishBotStream]);
 
   const sendCommand = (text, imageBase64 = null, documentData = null, conversationId = null, voiceLanguage = null, voiceMode = false) => {
     if (socket) {
@@ -625,5 +627,5 @@ export const useSocket = () => {
     }
   };
 
-  return { sendCommand, interruptStream, socket, isConnected, authInfo, setAuthInfo };
+  return { sendCommand, interruptStream, socket, isConnected, connectionState, authInfo, setAuthInfo };
 };

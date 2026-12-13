@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
+import Icon from './ui/Icon';
 import styled from 'styled-components';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Badge } from './ui';
@@ -7,8 +8,7 @@ const Overlay = styled.div`
   position: fixed;
   inset: 0;
   z-index: 2500;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(12px);
+  background: var(--scrim);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -19,8 +19,8 @@ const Palette = styled.div`
   width: min(600px, 100%);
   border-radius: 16px;
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--surface-elevated), var(--surface));
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 `;
 
@@ -67,7 +67,7 @@ const ResultIcon = styled.span`
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: var(--text-label);
   flex-shrink: 0;
 `;
 
@@ -77,13 +77,13 @@ const ResultText = styled.div`
 `;
 
 const ResultLabel = styled.div`
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--foreground);
 `;
 
 const ResultHint = styled.div`
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
   margin-top: 2px;
 `;
@@ -93,7 +93,7 @@ const SectionLabel = styled.div`
   font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(var(--accent-soft-rgb), 0.5);
+  color: var(--foreground-muted);
   font-weight: 700;
 `;
 
@@ -103,7 +103,7 @@ const Footer = styled.div`
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
 `;
 
@@ -111,7 +111,7 @@ const Shortcut = styled.kbd`
   padding: 2px 6px;
   border-radius: 4px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-elevated);
   font-size: 10px;
   font-family: inherit;
   color: var(--foreground-muted);
@@ -141,22 +141,22 @@ const CommandPalette = ({
   const runAndClose = (fn) => { try { fn?.(); } finally { onClose(); } };
 
   const staticCommands = useMemo(() => [
-    { id: 'new-chat', icon: '+', label: 'New chat', hint: 'Start a fresh conversation', section: 'Actions', run: onNewChat },
-    { id: 'search', icon: '🔍', label: 'Search conversations', hint: 'Focus sidebar search', section: 'Actions', run: onSearchConversations },
-    { id: 'tools', icon: '🛠️', label: 'Open tools', hint: 'Browse what ARC can do', section: 'Tools', run: onOpenTools },
-    { id: 'voice', icon: '🎤', label: 'Open voice mode', hint: 'Talk to ARC hands-free', section: 'Tools', run: onOpenVoice },
-    { id: 'vision', icon: '📷', label: 'Open vision camera', hint: 'Attach live camera frames', section: 'Tools', run: onOpenVision },
-    { id: 'memory', icon: '💾', label: 'Open memory manager', hint: 'Inspect and manage memories', section: 'Tools', run: onOpenMemory },
-    { id: 'toggle-memory', icon: memoryLearningEnabled ? '⏸' : '▶', label: `${memoryLearningEnabled ? 'Disable' : 'Enable'} memory learning`, hint: 'Toggle auto-learning from conversations', section: 'Tools', run: onToggleMemoryLearning },
-    { id: 'settings', icon: '⚙', label: 'Open settings', hint: 'Account, appearance, voice, model', section: 'Navigate', run: () => onOpenSettings?.('general') },
-    { id: 'account', icon: '👤', label: 'Open account', hint: 'Identity, credits, sign out', section: 'Navigate', run: () => onOpenAccount?.() ?? onOpenSettings?.('account') },
-    { id: 'integrations', icon: '🔗', label: 'Open integrations', hint: 'Google Calendar, WhatsApp', section: 'Navigate', run: () => onOpenIntegrations?.() ?? onOpenSettings?.('integrations') },
-    { id: 'logout', icon: '⏻', label: 'Log out', hint: 'End this session', section: 'Session', run: onLogout },
+    { id: 'new-chat', icon: 'plus', label: 'New chat', hint: 'Start a fresh conversation', section: 'Actions', run: onNewChat },
+    { id: 'search', icon: 'search', label: 'Search conversations', hint: 'Focus sidebar search', section: 'Actions', run: onSearchConversations },
+    { id: 'tools', icon: 'tools', label: 'Open tools', hint: 'Browse what ARC can do', section: 'Tools', run: onOpenTools },
+    { id: 'voice', icon: 'mic', label: 'Open voice mode', hint: 'Talk to ARC hands-free', section: 'Tools', run: onOpenVoice },
+    { id: 'vision', icon: 'camera', label: 'Open vision camera', hint: 'Attach live camera frames', section: 'Tools', run: onOpenVision },
+    { id: 'memory', icon: 'document', label: 'Open memory manager', hint: 'Inspect and manage memories', section: 'Tools', run: onOpenMemory },
+    { id: 'toggle-memory', icon: 'settings', label: `${memoryLearningEnabled ? 'Disable' : 'Enable'} memory learning`, hint: 'Toggle auto-learning from conversations', section: 'Tools', run: onToggleMemoryLearning },
+    { id: 'settings', icon: 'settings', label: 'Open settings', hint: 'Account, appearance, voice, model', section: 'Navigate', run: () => onOpenSettings?.('general') },
+    { id: 'account', icon: 'user', label: 'Open account', hint: 'Identity, credits, sign out', section: 'Navigate', run: () => onOpenAccount?.() ?? onOpenSettings?.('account') },
+    { id: 'integrations', icon: 'link', label: 'Open integrations', hint: 'Google Calendar, WhatsApp', section: 'Navigate', run: () => onOpenIntegrations?.() ?? onOpenSettings?.('integrations') },
+    { id: 'logout', icon: 'exit', label: 'Log out', hint: 'End this session', section: 'Session', run: onLogout },
   ], [onNewChat, onSearchConversations, onOpenTools, onOpenVoice, onOpenVision, onOpenMemory, onToggleMemoryLearning, onOpenSettings, onOpenAccount, onOpenIntegrations, onLogout, memoryLearningEnabled]);
 
   const workspaceCommands = useMemo(() => (workspaces || []).map(w => ({
     id: `ws-${w._id}`,
-    icon: '📁',
+    icon: 'workspace',
     label: w.name || 'Workspace',
     hint: String(w._id) === String(activeWorkspaceId) ? 'Current workspace' : 'Switch to this workspace',
     section: 'Workspaces',
@@ -231,7 +231,7 @@ const CommandPalette = ({
                     onClick={() => runAndClose(cmd.run)}
                     onMouseEnter={() => setFocusedIndex(idx)}
                   >
-                    <ResultIcon>{cmd.icon}</ResultIcon>
+                    <ResultIcon><Icon name={cmd.icon} /></ResultIcon>
                     <ResultText>
                       <ResultLabel>{cmd.label}</ResultLabel>
                       <ResultHint>{cmd.hint}</ResultHint>

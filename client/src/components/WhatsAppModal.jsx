@@ -6,7 +6,7 @@ import { Button as UiButton, Input as UiInput, Textarea as UiTextarea } from './
 const Overlay = styled.div`
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.6);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -52,7 +52,7 @@ const StatusList = styled.ul`
   margin: 10px 0 0;
   max-height: 120px;
   overflow: auto;
-  font-size: 13px;
+  font-size: var(--text-small);
 `;
 
 const StatusItem = styled.li`
@@ -78,7 +78,7 @@ const InputGrow = styled.div`
 
 // Fixed WhatsApp-blue CTA: deliberate third-party brand composition, not app theme.
 const Button = styled.button`
-  padding:8px 10px;border-radius:8px;background:linear-gradient(90deg,#19a7ff,#7ce3ff);border:none;color:#05202b;font-weight:700;cursor:pointer;
+  padding:8px 10px;border-radius:8px;background:var(--primary);border:none;color:var(--primary-foreground);font-weight:700;cursor:pointer;
 `;
 
 export default function WhatsAppModal({ isOpen, onClose }) {

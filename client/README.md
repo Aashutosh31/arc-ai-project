@@ -10,8 +10,9 @@ Create `.env` in this directory if your backend is not at `http://localhost:5000
 
 ```env
 VITE_API_URL=http://localhost:5000
-VITE_APP_URL=http://localhost:5173
 ```
+
+Dashboard and registration links use the current origin by default. Set `VITE_APP_URL` only when the app runs on a separate origin. Hosted previews ignore a loopback override.
 
 ## Scripts
 

@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Icon from './ui/Icon';
 import styled, { keyframes } from 'styled-components';
 import { useChat } from '../contexts/ChatContext';
 import { useSocket } from '../hooks/useSocket';
@@ -7,6 +8,7 @@ import { useExecution } from '../contexts/ExecutionContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { useApprovals } from '../contexts/ApprovalContext';
 import ApprovalCard from './ApprovalCard';
+import { getComposerState } from '../lib/composerState.js';
 import { reconcileLatest } from '../lib/transcriptScope.js';
 import { HistoryLoader } from '../lib/conversationHistory';
 import MarkdownRenderer from './MarkdownRenderer';
@@ -16,7 +18,7 @@ import { getSharedVoiceEngine } from '../audio/voiceEngineSingleton';
 
 /* Fluid readable column: full width on small screens, capped prose width
    on desktop. Code/tables break out wider via MarkdownBody rules. */
-const CONTENT_MAX = 'min(980px, 100%)';
+const CONTENT_MAX = '760px';
 
 const Waveform = keyframes`
   0%, 100% { height: 8px; }
@@ -42,23 +44,17 @@ const MessageArea = styled.div`
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 16px 8px;
+  padding: 26px clamp(16px, 4vw, 32px) 16px;
   display: flex;
   flex-direction: column;
   justify-content: ${({ $empty }) => ($empty ? 'center' : 'flex-start')};
   align-items: ${({ $empty }) => ($empty ? 'center' : 'stretch')};
   scroll-behavior: smooth;
-  /* 'contain' only where this area is itself the scroller (desktop).
-     Below the shell breakpoint the page scrolls instead, and 'contain'
-     on this content-sized box traps wheel/touch so the page never scrolls. */
-  overscroll-behavior: auto;
-  @media (min-width: 1000px) {
-    overscroll-behavior: contain;
-  }
+  overscroll-behavior-y: contain;
   &::-webkit-scrollbar { width: 5px; }
   &::-webkit-scrollbar-track { background: transparent; }
   &::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
-  &::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.15); }
+  &::-webkit-scrollbar-thumb:hover { background: var(--surface-elevated); }
 
   @media (max-width: 640px) {
     padding: 14px 12px 6px;
@@ -71,7 +67,7 @@ const MessageRow = styled.div`
   max-width: ${CONTENT_MAX};
   width: 100%;
   margin: 0 auto;
-  padding: ${({ $role }) => ($role === 'user' ? '6px 0 6px 48px' : '14px 0')};
+  padding: ${({ $role }) => ($role === 'user' ? '10px 0 10px 48px' : '18px 0')};
   align-items: ${({ $role }) => ($role === 'user' ? 'flex-end' : 'stretch')};
 
   @media (max-width: 640px) {
@@ -81,18 +77,17 @@ const MessageRow = styled.div`
 
 /* Compact bubble reserved for user messages only. */
 const UserBubble = styled.div`
-  padding: 9px 15px;
-  border-radius: 18px 18px 5px 18px;
-  background: rgba(var(--primary-rgb), 0.09);
-  border: 1px solid rgba(var(--primary-rgb), 0.16);
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
   width: fit-content;
-  max-width: min(720px, 100%);
+  max-width: min(600px, 100%);
   overflow-wrap: anywhere;
   word-break: break-word;
 `;
 
 const UserText = styled.div`
-  font-size: 14.5px;
+  font-size: var(--text-label);
   line-height: 1.6;
   color: var(--foreground);
   white-space: pre-wrap;
@@ -110,11 +105,9 @@ const AssistantLabel = styled.div`
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(var(--accent-soft-rgb), 0.55);
+  font-size: var(--text-small);
+  font-weight: 650;
+  color: var(--foreground);
 `;
 
 const AssistantAvatar = styled.span`
@@ -127,8 +120,8 @@ const AssistantAvatar = styled.span`
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0;
-  color: var(--primary-foreground);
-  background: linear-gradient(135deg, var(--primary-hex), var(--violet));
+  color: var(--accent-soft);
+  background: var(--surface-elevated);
 `;
 
 const BubbleImage = styled.img`
@@ -145,10 +138,10 @@ const DocumentChip = styled.div`
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-elevated);
   border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--foreground-muted);
   margin-top: 8px;
 `;
@@ -188,27 +181,25 @@ const TypingIndicator = styled.div`
 `;
 
 const StopButton = styled.button`
-  align-self: center;
-  background: rgba(var(--destructive-rgb), 0.08);
-  border: 1px solid rgba(var(--destructive-rgb), 0.25);
-  color: var(--destructive);
-  padding: 6px 16px;
-  border-radius: 999px;
-  font-size: 12px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  font-size: var(--text-small);
+  font-weight: 650;
   cursor: pointer;
-  margin-top: 8px;
-  transition: all 0.2s;
-  &:hover { background: rgba(var(--destructive-rgb), 0.15); color: var(--destructive-soft); }
+  &:hover { background: var(--surface-elevated); }
 `;
 
 const HistoryButton = styled.button`
   align-self: center;
-  border: 1px solid rgba(var(--primary-rgb), 0.12);
+  border: 1px solid var(--border);
   background: transparent;
-  color: rgba(var(--primary-rgb), 0.6);
-  border-radius: 999px;
+  color: var(--foreground-muted);
+  border-radius: var(--radius-sm);
   padding: 6px 14px;
-  font-size: 12px;
+  font-size: var(--text-small);
   cursor: pointer;
   margin-bottom: 8px;
   transition: all 0.2s;
@@ -218,9 +209,12 @@ const HistoryButton = styled.button`
 
 const Composer = styled.div`
   flex-shrink: 0;
-  padding: 8px 16px 16px;
-  max-width: ${CONTENT_MAX};
+  padding: 6px clamp(12px, 4vw, 32px) max(14px, env(safe-area-inset-bottom));
   width: 100%;
+`;
+
+const ComposerColumn = styled.div`
+  width: min(100%, ${CONTENT_MAX});
   margin: 0 auto;
 `;
 
@@ -234,7 +228,7 @@ const VoiceStatusRow = styled.div`
   align-items: center;
   gap: 8px;
   padding: 0 4px 6px;
-  font-size: 11.5px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
 `;
 
@@ -243,7 +237,6 @@ const VoiceStatusDot = styled.span`
   height: 7px;
   border-radius: 50%;
   background: ${({ $color }) => $color || 'var(--foreground-subtle)'};
-  box-shadow: 0 0 6px ${({ $color }) => $color || 'transparent'};
 `;
 
 const EnableVoiceButton = styled.button`
@@ -252,40 +245,54 @@ const EnableVoiceButton = styled.button`
   border: 1px solid rgba(var(--warning-rgb), 0.4);
   background: rgba(var(--warning-rgb), 0.08);
   color: var(--warning);
-  font-size: 11.5px;
+  font-size: var(--text-small);
   font-weight: 600;
   cursor: pointer;
   &:hover { background: rgba(var(--warning-rgb), 0.14); }
 `;
 
-const ComposerInner = styled.div`
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 16px;
+const ComposerInner = styled.form`
+  display: grid;
+  gap: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   padding: 8px;
-  transition: border-color 0.2s, box-shadow 0.2s;
-  &:focus-within {
-    border-color: rgba(var(--primary-rgb), 0.28);
-    box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.05);
-  }
+  &:has(textarea:focus) { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 `;
 
-// Composer square controls share one 34px geometry; UiButton carries the
-// token color/focus/disabled semantics.
-const COMPOSER_SQUARE = { width: 34, height: 34, padding: 0 };
+const ComposerActions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: flex-start;
+`;
+
+const ComposerSend = styled(UiButton)`
+  box-shadow: none;
+  margin-inline-start: auto;
+  min-height: 38px;
+`;
+
+const ComposerStop = styled(StopButton)`
+  margin-inline-start: auto;
+`;
+
+const AttachmentControl = styled.div`
+  position: relative;
+`;
+
+const COMPOSER_SQUARE = { width: 38, height: 38, padding: 0 };
 
 const AttachMenu = styled.div`
   position: absolute;
   bottom: calc(100% + 10px);
   left: 0;
   background: var(--surface-overlay);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   padding: 6px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-lg);
   min-width: 200px;
   z-index: 10;
 `;
@@ -298,40 +305,40 @@ const AttachOption = styled.button`
   border: none;
   background: transparent;
   color: var(--foreground);
-  font-size: 13px;
+  font-size: var(--text-small);
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 10px;
   transition: background 0.15s;
-  &:hover { background: rgba(255, 255, 255, 0.05); }
+  &:hover { background: var(--surface-elevated); }
 `;
 
 const AttachOptionHint = styled.span`
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
 `;
 
 const AttachMenuDivider = styled.div`
   height: 1px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-elevated);
   margin: 5px 8px;
 `;
 
 const TextInput = styled.textarea`
-  flex: 1;
+  width: 100%;
   min-width: 0;
   background: transparent;
   border: none;
   color: var(--foreground);
-  font-size: 14.5px;
+  font-size: 16px;
   line-height: 1.55;
   resize: none;
   outline: none;
-  min-height: 24px;
+  min-height: 36px;
   max-height: 140px;
-  padding: 5px 2px;
+  padding: 5px 7px;
   font-family: inherit;
   &::placeholder { color: var(--foreground-subtle); }
 `;
@@ -391,7 +398,7 @@ const EmptyTitle = styled.h2`
 
 const EmptySub = styled.p`
   margin: 0;
-  font-size: 14.5px;
+  font-size: var(--text-label);
   color: var(--foreground-subtle);
   max-width: 440px;
   line-height: 1.65;
@@ -409,10 +416,10 @@ const SuggestionGrid = styled.div`
 const SuggestionChip = styled.button`
   padding: 9px 15px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
   color: var(--foreground-muted);
-  font-size: 13px;
+  font-size: var(--text-small);
   cursor: pointer;
   transition: all 0.15s;
   display: inline-flex;
@@ -434,7 +441,7 @@ const PresenceBar = styled.div`
   margin: 0 auto 8px;
   max-width: ${CONTENT_MAX};
   width: 100%;
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--foreground-muted);
 `;
 
@@ -455,11 +462,9 @@ const ApprovalStack = styled.div`
 `;
 
 const SUGGESTIONS = [
-  { icon: '💡', label: 'Explain a concept', prompt: 'Explain a fascinating science concept in simple terms' },
-  { icon: '💻', label: 'Help me code', prompt: 'Help me write clean, well explained code for a common task' },
-  { icon: '🔍', label: 'Search the web', prompt: 'Search the web for the latest developments in artificial intelligence' },
-  { icon: '📅', label: 'Check my calendar', prompt: 'What is on my calendar coming up?' },
-  { icon: '🖼️', label: 'Analyze an image', prompt: 'I want to share an image for you to analyze' },
+  { label: 'Research a topic', prompt: 'How can I research a topic and check the sources?' },
+  { label: 'Draft a plan', prompt: 'Help me draft a practical plan. Ask me what I want to accomplish first.' },
+  { label: 'Summarize a document', attach: true },
 ];
 
 const ChatMessage = memo(({ msg, isSpeaking, isLast }) => {
@@ -470,9 +475,9 @@ const ChatMessage = memo(({ msg, isSpeaking, isLast }) => {
       <MessageRow $role="user" data-message-id={msg.id ? String(msg.id) : undefined}>
         <UserBubble>
           <UserText>{text}</UserText>
-          {msg.turnStatus && <small role="status">{msg.turnStatus === 'pending' ? 'Pending — awaiting response' : msg.turnStatus === 'completed' ? 'Completed' : msg.turnStatus === 'cancelled' ? 'Stopped' : 'Failed — response did not complete successfully'}</small>}
+          {msg.turnStatus && <small role="status" style={{ color: 'var(--foreground-subtle)' }}>{msg.turnStatus === 'pending' ? 'Pending — awaiting response' : msg.turnStatus === 'completed' ? 'Completed' : msg.turnStatus === 'cancelled' ? 'Stopped' : 'Failed — response did not complete successfully'}</small>}
           {msg.image && <BubbleImage src={msg.image} alt="Upload" />}
-          {msg.documentName && <DocumentChip>📄 {msg.documentName}</DocumentChip>}
+          {msg.documentName && <DocumentChip><Icon name="document" /> {msg.documentName}</DocumentChip>}
         </UserBubble>
       </MessageRow>
     );
@@ -482,7 +487,7 @@ const ChatMessage = memo(({ msg, isSpeaking, isLast }) => {
     <MessageRow $role="assistant" data-message-id={msg.id ? String(msg.id) : undefined}>
       <AssistantDoc>
         <AssistantLabel>
-          <AssistantAvatar>A</AssistantAvatar>
+          <AssistantAvatar aria-hidden="true">A</AssistantAvatar>
           ARC-AI
         </AssistantLabel>
         <ToolCallList calls={msg.toolCalls} />
@@ -499,7 +504,7 @@ ChatMessage.displayName = 'ChatMessage';
 
 const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => {
   const { messages: storedMessages, transcriptConversationId, transcriptScope, replaceMessages, prependMessages: prependStoreMessages, clearMessages, isProcessing, isStreaming, isSpeaking, getLiveVisionFrame } = useChat();
-  const { interruptStream, sendCommand, socket, isConnected } = useSocket();
+  const { interruptStream, sendCommand, socket, isConnected, connectionState } = useSocket();
   const { activeExecution, presence, cancelActiveExecution } = useExecution();
   const { approvals, now, resolveApproval } = useApprovals();
   const { activeConversationId, activeConversationRevision, switchConversation, fetchConversations, fetchConversationMessages, updateConversationTitle, ensureConversationReady, isFirstMessageSendingRef, focusedMessageId } = useConversation();
@@ -543,7 +548,12 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
   const imageInputRef = useRef(null);
   const docInputRef = useRef(null);
 
-  const isBusy = isProcessing || isStreaming || isSpeaking || !isConnected;
+  const composer = getComposerState({
+    isConnected, connectionState, isProcessing, isStreaming, isSpeaking,
+    hasDraft: inputText.trim() || selectedImage || selectedDocument,
+  });
+  const isBusy = composer.canStop;
+  const canStop = composer.canStop;
 
   const handleCancel = () => { cancelActiveExecution?.(); interruptStream(); };
 
@@ -825,12 +835,14 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
 
   useEffect(() => {
     const handler = (e) => {
-      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
-      if (e.code === 'Space' && isBusy) { e.preventDefault(); e.stopPropagation(); handleCancel(); }
+      // Space still stops from the transcript, while a focused control
+      // (including a tool disclosure) keeps its native keyboard action.
+      if (e.target?.closest?.('input, textarea, button, summary, a[href], select, [role="button"], [contenteditable="true"]')) return;
+      if (e.code === 'Space' && canStop) { e.preventDefault(); e.stopPropagation(); handleCancel(); }
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [isBusy, interruptStream]);
+  }, [canStop, interruptStream]);
 
   const handleImageUpload = (e) => {
     const file = e.target.files[0];
@@ -868,7 +880,7 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
 
   const sendText = async (rawText) => {
     const text = String(rawText || '').trim();
-    if ((!text && !selectedImage && !selectedDocument) || isBusy) return;
+    if ((!text && !selectedImage && !selectedDocument) || isBusy || !isConnected) return;
     const img = selectedImage?.base64 || null;
     const frame = img ? null : getLiveVisionFrame();
     const cid = await ensureConversationReady?.('New Conversation');
@@ -898,7 +910,6 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
   };
 
   const isEmpty = messages.length === 0;
-  const canSend = (!inputText.trim() && !selectedImage && !selectedDocument) || isBusy;
 
   // External seed (e.g. ToolsPanel "Try it"): fill composer, focus, don't auto-send.
   const lastSeedNonce = useRef(0);
@@ -936,16 +947,15 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
         {isEmpty ? (
           <EmptyState>
             <EmptyTitle>What can I help with?</EmptyTitle>
-            <EmptySub>Ask ARC anything — explain, code, search, schedule, or analyze.</EmptySub>
+            <EmptySub>Start with a question or choose a task.</EmptySub>
             <SuggestionGrid>
               {SUGGESTIONS.map(s => (
                 <SuggestionChip
                   key={s.label}
                   type="button"
-                  disabled={isBusy}
-                  onClick={() => sendText(s.prompt)}
+                  disabled={isBusy || (!isConnected && !s.attach)}
+                  onClick={() => s.attach ? docInputRef.current?.click() : sendText(s.prompt)}
                 >
-                  <span>{s.icon}</span>
                   {s.label}
                 </SuggestionChip>
               ))}
@@ -962,11 +972,11 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
           ))
         )}
 
-        {isProcessing && (messages.length === 0 || messages[messages.length - 1].sender !== 'ai') && (
+        {composer.activity && isProcessing && (messages.length === 0 || messages[messages.length - 1].sender !== 'ai') && (
           <MessageRow $role="assistant">
             <AssistantDoc>
               <AssistantLabel>
-                <AssistantAvatar>A</AssistantAvatar>
+                <AssistantAvatar aria-hidden="true">A</AssistantAvatar>
                 ARC-AI
               </AssistantLabel>
               <TypingIndicator><span /><span /><span /></TypingIndicator>
@@ -979,7 +989,7 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
             <AssistantDoc>
               {approvals.length > 1 && (
                 <AssistantLabel>
-                  <AssistantAvatar>A</AssistantAvatar>
+                  <AssistantAvatar aria-hidden="true">A</AssistantAvatar>
                   {approvals.length} permission requests waiting
                 </AssistantLabel>
               )}
@@ -997,112 +1007,110 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
           </MessageRow>
         )}
 
-        {isBusy && (
-          <StopButton onClick={handleCancel}>
-            {isSpeaking ? 'Stop Speaking' : 'Stop'} (Space)
-          </StopButton>
-        )}
         <div ref={messageEndRef} />
       </MessageArea>
 
       <Composer>
-        {(selectedImage || selectedDocument) && (
-          <PreviewRow>
-            {selectedImage && (
-              <PreviewItem>
-                <RemovePreview onClick={() => setSelectedImage(null)}>×</RemovePreview>
-                <PreviewImg src={selectedImage.file} alt="Preview" />
-              </PreviewItem>
-            )}
-            {selectedDocument && (
-              <PreviewItem>
-                <RemovePreview onClick={() => setSelectedDocument(null)}>×</RemovePreview>
-                <DocumentChip style={{ margin: 0 }}>📄 {selectedDocument.name}</DocumentChip>
-              </PreviewItem>
-            )}
-          </PreviewRow>
-        )}
+        <ComposerColumn>
+          {(selectedImage || selectedDocument) && (
+            <PreviewRow>
+              {selectedImage && (
+                <PreviewItem>
+                  <RemovePreview type="button" aria-label="Remove image" onClick={() => setSelectedImage(null)}>×</RemovePreview>
+                  <PreviewImg src={selectedImage.file} alt="Preview" />
+                </PreviewItem>
+              )}
+              {selectedDocument && (
+                <PreviewItem>
+                  <RemovePreview type="button" aria-label="Remove document" onClick={() => setSelectedDocument(null)}>×</RemovePreview>
+                  <DocumentChip style={{ margin: 0 }}><Icon name="document" /> {selectedDocument.name}</DocumentChip>
+                </PreviewItem>
+              )}
+            </PreviewRow>
+          )}
 
-        {(voiceBlocked || isSpeaking) && (
-          <VoiceStatusRow role="status" aria-live="polite">
-            {voiceBlocked ? (
-              <>
-                <VoiceStatusDot $color="var(--warning)" />
-                <span>Voice playback is blocked by the browser.</span>
-                <EnableVoiceButton type="button" onClick={handleEnableVoice}>
-                  🔊 Enable voice
-                </EnableVoiceButton>
-              </>
-            ) : (
-              <>
-                <VoiceStatusDot $color="var(--violet)" />
-                <span>ARC speaking…</span>
-              </>
-            )}
-          </VoiceStatusRow>
-        )}
+          {(voiceBlocked || isSpeaking) && (
+            <VoiceStatusRow role="status" aria-live="polite">
+              {voiceBlocked ? (
+                <>
+                  <VoiceStatusDot $color="var(--warning)" />
+                  <span>Voice playback is blocked by the browser.</span>
+                  <EnableVoiceButton type="button" onClick={handleEnableVoice}>
+                    🔊 Enable voice
+                  </EnableVoiceButton>
+                </>
+              ) : (
+                <>
+                  <VoiceStatusDot $color="var(--violet)" />
+                  <span>ARC speaking…</span>
+                </>
+              )}
+            </VoiceStatusRow>
+          )}
 
-        <ComposerInner as="form" onSubmit={handleSubmit}>
-          <UiButton variant="ghost" size="sm" style={COMPOSER_SQUARE} className="relative shrink-0" type="button" onClick={() => setShowAttachMenu(p => !p)} aria-label="Attachments and tools">
-            <span className="text-[17px] leading-none">+</span>
-            {showAttachMenu && (
-              <AttachMenu onClick={e => e.stopPropagation()}>
-                <AttachOption type="button" onClick={() => { imageInputRef.current?.click(); }}>
-                  <span>🖼️</span> Upload image
-                </AttachOption>
-                <AttachOption type="button" onClick={() => { docInputRef.current?.click(); }}>
-                  <span>📄</span> Upload document
-                </AttachOption>
-                <AttachMenuDivider />
-                <AttachOption type="button" onClick={() => { setShowAttachMenu(false); onOpenVision?.(); }}>
-                  <span>📷</span> Camera / Vision
-                  <AttachOptionHint>live</AttachOptionHint>
-                </AttachOption>
-                <AttachOption type="button" onClick={() => { setShowAttachMenu(false); onOpenVoice?.(); }}>
-                  <span>🎤</span> Voice mode
-                </AttachOption>
-              <AttachOption type="button" onClick={() => { setShowAttachMenu(false); onOpenTools?.(); }}>
-                <span>🛠️</span> Browse tools
-              </AttachOption>
-              </AttachMenu>
-            )}
-          </UiButton>
-          <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={handleImageUpload} style={{ display: 'none' }} />
-          <input ref={docInputRef} type="file" accept=".txt,.csv,.md,.json,.pdf" onChange={handleDocUpload} style={{ display: 'none' }} />
+          {(composer.activity || !isConnected) && (
+            <VoiceStatusRow role="status">
+              {composer.activity || (composer.connection === 'Offline' ? 'Offline. You can keep drafting.' : 'Connecting…')}
+            </VoiceStatusRow>
+          )}
+          <ComposerInner onSubmit={handleSubmit}>
+            <TextInput
+              ref={textareaRef}
+              rows={1}
+              placeholder="Message ARC-AI"
+              value={inputText}
+              onChange={handleTextareaInput}
+              onKeyDown={handleKeyDown}
+              disabled={!composer.canEdit}
+              aria-label="Message input"
+            />
 
-          <TextInput
-            ref={textareaRef}
-            rows={1}
-            placeholder={
-              !isConnected ? 'Connecting...' :
-              isSpeaking ? 'Listening...' :
-              'Ask ARC anything...'
-            }
-            value={inputText}
-            onChange={handleTextareaInput}
-            onKeyDown={handleKeyDown}
-            disabled={isBusy}
-            aria-label="Message input"
-          />
+            <ComposerActions>
+              <AttachmentControl>
+                <UiButton variant="ghost" size="sm" style={COMPOSER_SQUARE} type="button" onClick={() => setShowAttachMenu(p => !p)} aria-label="Attachments and tools" aria-expanded={showAttachMenu} title="Attachments and tools">
+                  <Icon name="plus" size={18} />
+                </UiButton>
+                {showAttachMenu && (
+                  <AttachMenu>
+                    <AttachOption type="button" onClick={() => { imageInputRef.current?.click(); }}>
+                      <Icon name="image" /> Upload image
+                    </AttachOption>
+                    <AttachOption type="button" onClick={() => { docInputRef.current?.click(); }}>
+                      <Icon name="document" /> Upload document
+                    </AttachOption>
+                    <AttachMenuDivider />
+                    <AttachOption type="button" onClick={() => { setShowAttachMenu(false); onOpenVision?.(); }}>
+                      <Icon name="camera" /> Camera / Vision
+                      <AttachOptionHint>live</AttachOptionHint>
+                    </AttachOption>
+                    <AttachOption type="button" onClick={() => { setShowAttachMenu(false); onOpenVoice?.(); }}>
+                      <Icon name="mic" /> Voice mode
+                    </AttachOption>
+                    <AttachOption type="button" onClick={() => { setShowAttachMenu(false); onOpenTools?.(); }}>
+                      <Icon name="tools" /> Browse tools
+                    </AttachOption>
+                  </AttachMenu>
+                )}
+              </AttachmentControl>
+              <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={handleImageUpload} style={{ display: 'none' }} />
+              <input ref={docInputRef} type="file" accept=".txt,.csv,.md,.json,.pdf" onChange={handleDocUpload} style={{ display: 'none' }} />
 
-          <UiButton variant="ghost" size="sm" style={COMPOSER_SQUARE} className="shrink-0" type="button" onClick={() => onOpenVoice?.()} aria-label="Voice mode" title="Voice mode">
-            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
-            </svg>
-          </UiButton>
+              <UiButton variant="ghost" size="sm" style={COMPOSER_SQUARE} type="button" onClick={() => onOpenVoice?.()} aria-label="Voice mode" title="Voice mode">
+                <Icon name="mic" />
+              </UiButton>
 
-          <UiButton
-            type="submit"
-            style={COMPOSER_SQUARE}
-            className="shrink-0"
-            disabled={canSend}
-            aria-label="Send message"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
-            </svg>
-          </UiButton>
-        </ComposerInner>
+              {canStop ? (
+                <ComposerStop type="button" onClick={handleCancel} title="Space to stop">
+                  {isSpeaking ? 'Stop speaking' : 'Stop'}
+                </ComposerStop>
+              ) : (
+                <ComposerSend type="submit" size="sm" disabled={!composer.canSend} aria-label="Send message">
+                  Send
+                </ComposerSend>
+              )}
+            </ComposerActions>
+          </ComposerInner>
+        </ComposerColumn>
       </Composer>
     </ChatWrapper>
   );

@@ -3,30 +3,29 @@ import styled from 'styled-components';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { useChat } from '../contexts/ChatContext';
 import { THEME_CHANGE_EVENT, applyTheme, getStoredTheme } from '../utils/theme';
-import { listThemes } from '../theme/themes';
+import { themeGroups } from '../theme/themes';
 import { Button as UiButton } from './ui';
 import { Badge } from './ui';
 import McpSettings from './McpSettings';
 
 const SECTIONS = [
-  { id: 'account', label: 'Account', icon: '👤' },
-  { id: 'appearance', label: 'Appearance', icon: '🎨' },
-  { id: 'voice', label: 'Voice', icon: '🎤' },
-  { id: 'model', label: 'AI / Model', icon: '🧠' },
-  { id: 'memory', label: 'Memory', icon: '💾' },
-  { id: 'workspaces', label: 'Workspaces', icon: '📁' },
-  { id: 'integrations', label: 'Integrations', icon: '🔗' },
-  { id: 'mcp', label: 'MCP / Integrations', icon: '🧩' },
-  { id: 'credits', label: 'Credits / Usage', icon: '💳' },
-  { id: 'security', label: 'Security', icon: '🔒' },
+  { id: 'account', label: 'Account' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'voice', label: 'Voice' },
+  { id: 'model', label: 'AI / Model' },
+  { id: 'memory', label: 'Memory' },
+  { id: 'workspaces', label: 'Workspaces' },
+  { id: 'integrations', label: 'Integrations' },
+  { id: 'mcp', label: 'MCP / Integrations' },
+  { id: 'credits', label: 'Credits / Usage' },
+  { id: 'security', label: 'Security' },
 ];
 
 const Overlay = styled.div`
   position: fixed;
   inset: 0;
   z-index: 1600;
-  background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(10px);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -38,9 +37,9 @@ const Modal = styled.div`
   height: min(600px, calc(100vh - 60px));
   display: flex;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: linear-gradient(180deg, var(--surface-elevated), var(--surface));
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--border);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 
   @media (max-width: 640px) {
@@ -73,9 +72,10 @@ const NavItem = styled.button`
   padding: 9px 12px;
   border-radius: var(--radius-sm);
   border: none;
-  background: ${({ $active }) => ($active ? 'rgba(var(--primary-rgb), 0.08)' : 'transparent')};
+  background: ${({ $active }) => ($active ? 'var(--selection)' : 'transparent')};
+  flex-shrink: 0;
   color: ${({ $active }) => ($active ? 'var(--foreground)' : 'var(--foreground-muted)')};
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: ${({ $active }) => ($active ? '600' : '400')};
   cursor: pointer;
   display: flex;
@@ -83,7 +83,7 @@ const NavItem = styled.button`
   gap: 10px;
   transition: all 0.15s;
   white-space: nowrap;
-  &:hover { background: rgba(255, 255, 255, 0.04); color: var(--foreground); }
+  &:hover { background: var(--surface-elevated); color: var(--foreground); }
 `;
 
 const Body = styled.div`
@@ -102,7 +102,7 @@ const SectionTitle = styled.h3`
 
 const SectionDesc = styled.p`
   margin: 0 0 18px;
-  font-size: 12.5px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
   line-height: 1.6;
 `;
@@ -111,20 +111,22 @@ const Row = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
   &:last-child { border-bottom: none; }
 `;
 
 const RowLabel = styled.div`
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--foreground-muted);
   font-weight: 550;
 `;
 
 const RowHint = styled.div`
-  font-size: 11.5px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
   margin-top: 3px;
   line-height: 1.5;
@@ -136,8 +138,8 @@ const Toggle = styled.button`
   width: 42px;
   height: 24px;
   border-radius: 999px;
-  border: 1px solid ${({ $on }) => ($on ? 'rgba(var(--primary-rgb),0.4)' : 'rgba(255,255,255,0.15)')};
-  background: ${({ $on }) => ($on ? 'rgba(var(--primary-rgb),0.25)' : 'rgba(255,255,255,0.06)')};
+  border: 1px solid ${({ $on }) => ($on ? 'rgba(var(--primary-rgb),0.4)' : 'var(--border-strong)')};
+  background: ${({ $on }) => ($on ? 'rgba(var(--primary-rgb),0.25)' : 'var(--surface-elevated)')};
   cursor: pointer;
   position: relative;
   flex-shrink: 0;
@@ -150,27 +152,45 @@ const Toggle = styled.button`
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: ${({ $on }) => ($on ? 'var(--primary-hex)' : 'rgba(255,255,255,0.4)')};
+    background: ${({ $on }) => ($on ? 'var(--primary-hex)' : 'var(--foreground-muted)')};
     transition: all 0.2s;
   }
+`;
+
+const ThemeGroup = styled.section`
+  margin-top: var(--space-6);
+  h4 { margin: 0 0 var(--space-2); font-size: var(--text-label); font-weight: 650; }
+`;
+
+const ThemeGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: var(--space-2);
 `;
 
 const ThemeCard = styled.button`
   width: 100%;
   text-align: left;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid ${({ $active }) => ($active ? 'rgba(var(--primary-rgb),0.35)' : 'rgba(255,255,255,0.08)')};
-  background: ${({ $active }) => ($active ? 'rgba(var(--primary-rgb),0.05)' : 'rgba(255,255,255,0.02)')};
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
   color: var(--foreground);
   cursor: pointer;
-  margin-bottom: 8px;
-  transition: all 0.15s;
-  &:hover { border-color: rgba(var(--primary-rgb), 0.25); }
+
+  &:hover { background: var(--hover); }
+  &[aria-pressed='true'] { background: var(--selection); border-color: var(--primary); }
 `;
 
-/* Gallery foundation: swatch row renders straight from registry preview data.
-   Implemented with Tailwind utilities (first surface on the new stack). */
+const Swatches = styled.span`
+  display: flex;
+  gap: 4px;
+  margin: 0 0 var(--space-2);
+  span { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 50%; }
+  span:nth-child(1) { background: var(--primary); }
+  span:nth-child(2) { background: var(--secondary); }
+  span:nth-child(3) { background: var(--background); }
+`;
 
 const CloseButton = styled.button`
   position: absolute;
@@ -184,11 +204,11 @@ const CloseButton = styled.button`
   color: var(--foreground-muted);
   font-size: 16px;
   cursor: pointer;
-  &:hover { color: var(--foreground); background: rgba(255, 255, 255, 0.05); }
+  &:hover { color: var(--foreground); background: var(--surface-elevated); }
 `;
 
 const Note = styled.p`
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
   line-height: 1.6;
   margin: 12px 0 0;
@@ -245,7 +265,7 @@ const SettingsModal = ({
           <Nav>
             {SECTIONS.map(s => (
               <NavItem key={s.id} $active={section === s.id} onClick={() => setSection(s.id)}>
-                <span>{s.icon}</span> {s.label}
+                {s.label}
               </NavItem>
             ))}
           </Nav>
@@ -285,15 +305,19 @@ const SettingsModal = ({
               <>
                 <SectionTitle>Appearance</SectionTitle>
                 <SectionDesc>ARC-AI visual theme. Applied instantly on this device.</SectionDesc>
-                {listThemes().map(t => (
-                  <ThemeCard key={t.id} $active={theme === t.id} onClick={() => handleSelectTheme(t.id)} aria-pressed={theme === t.id} aria-label={`${t.name} theme`}>
-                    <RowLabel>{t.name}
-                      <span aria-hidden="true" className="inline-flex gap-1.5 ml-2 align-middle">
-                        {t.preview.map(c => <span key={c} style={{ background: c }} className="inline-block w-3.5 h-3.5 rounded-full border border-white/25" />)}
-                      </span>
-                    </RowLabel>
-                    <RowHint>{t.description}</RowHint>
-                  </ThemeCard>
+                {themeGroups().map(group => (
+                  <ThemeGroup key={group.name}>
+                    <h4>{group.name}</h4>
+                    <ThemeGrid>
+                      {group.themes.map(t => (
+                        <ThemeCard key={t.id} type="button" onClick={() => handleSelectTheme(t.id)} aria-pressed={theme === t.id} aria-label={t.name}>
+                          <Swatches data-theme={t.id} aria-hidden="true"><span /><span /><span /></Swatches>
+                          <RowLabel>{t.name}{theme === t.id && ' · Selected'}</RowLabel>
+                          <RowHint>{t.description}</RowHint>
+                        </ThemeCard>
+                      ))}
+                    </ThemeGrid>
+                  </ThemeGroup>
                 ))}
               </>
             )}

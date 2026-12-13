@@ -13,9 +13,9 @@ const AvatarButton = styled.button`
   border: 1px solid var(--border);
   background: ${({ $guest }) => ($guest
     ? 'rgba(var(--warning-rgb), 0.12)'
-    : 'linear-gradient(135deg, rgba(var(--primary-rgb),0.25), rgba(var(--violet-rgb),0.25))')};
+    : 'var(--surface)')};
   color: ${({ $guest }) => ($guest ? 'var(--warning)' : 'var(--foreground)')};
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 700;
   cursor: pointer;
   display: flex;
@@ -33,7 +33,7 @@ const Menu = styled.div`
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface-overlay);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   z-index: 500;
 `;
@@ -44,7 +44,7 @@ const Identity = styled.div`
 `;
 
 const Name = styled.div`
-  font-size: 13.5px;
+  font-size: var(--text-small);
   font-weight: 650;
   color: var(--foreground);
   overflow: hidden;
@@ -53,7 +53,7 @@ const Name = styled.div`
 `;
 
 const Sub = styled.div`
-  font-size: 11.5px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
   margin-top: 3px;
 `;
@@ -63,7 +63,7 @@ const MenuRow = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12.5px;
+  font-size: var(--text-small);
   color: var(--foreground-muted);
   border-bottom: 1px solid var(--border-subtle);
 `;
@@ -80,13 +80,13 @@ const MenuButton = styled.button`
   border: none;
   background: transparent;
   color: var(--foreground-muted);
-  font-size: 12.5px;
+  font-size: var(--text-small);
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 10px;
   transition: background 0.15s;
-  &:hover { background: rgba(255, 255, 255, 0.04); color: var(--foreground); }
+  &:hover { background: var(--surface-elevated); color: var(--foreground); }
 `;
 
 const DangerButton = styled(MenuButton)`
@@ -95,7 +95,7 @@ const DangerButton = styled(MenuButton)`
 
 const GuestNote = styled.div`
   padding: 10px 16px;
-  font-size: 11.5px;
+  font-size: var(--text-small);
   line-height: 1.55;
   color: var(--foreground-subtle);
   border-bottom: 1px solid var(--border-subtle);

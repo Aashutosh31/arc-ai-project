@@ -28,7 +28,7 @@ const Wrap = styled.section`
   background: var(--surface);
   border: 1px solid rgba(var(--primary-rgb), 0.14);
   border-radius: 12px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   min-width: 0;
   max-width: 100%;
@@ -44,12 +44,12 @@ const Header = styled.button`
   align-items: center;
   gap: 8px;
   padding: 9px 10px;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
   cursor: pointer;
   text-align: left;
 
-  &:hover { background: rgba(255, 255, 255, 0.04); }
+  &:hover { background: var(--surface-elevated); }
 `;
 
 const HeaderText = styled.span`
@@ -70,8 +70,8 @@ const Count = styled.span`
 `;
 
 const Toggle = styled.span`
-  color: rgba(215, 250, 255, 0.55);
-  font-size: 12px;
+  color: var(--foreground-muted);
+  font-size: var(--text-small);
 `;
 
 const Body = styled.div`
@@ -92,7 +92,7 @@ const Notice = styled.div`
   border: 1px solid rgba(var(--primary-rgb), 0.22);
   background: rgba(var(--primary-rgb), 0.08);
   font-size: 10px;
-  color: rgba(215, 250, 255, 0.8);
+  color: var(--foreground-muted);
 `;
 
 const NoticeText = styled.span`
@@ -129,8 +129,8 @@ const JobRow = styled.div`
   gap: 5px;
   padding: 8px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
   min-width: 0;
 `;
 
@@ -150,7 +150,7 @@ const JobMain = styled.div`
 `;
 
 const Title = styled.span`
-  font-size: 11px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--foreground);
   overflow: hidden;
@@ -160,7 +160,7 @@ const Title = styled.span`
 
 const Meta = styled.span`
   font-size: 10px;
-  color: rgba(215, 250, 255, 0.55);
+  color: var(--foreground-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -186,7 +186,7 @@ const Form = styled.form`
   padding: 9px;
   border-radius: 8px;
   border: 1px dashed rgba(var(--primary-rgb), 0.25);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-elevated);
 `;
 
 const FieldRow = styled.div`
@@ -203,50 +203,48 @@ const Label = styled.label`
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: rgba(215, 250, 255, 0.55);
+  color: var(--foreground-muted);
   flex: 1;
   min-width: 110px;
 `;
 
 const Control = styled.input`
-  appearance: none;
   width: 100%;
   min-width: 0;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--background);
   color: var(--foreground);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--border-strong);
   border-radius: 7px;
   padding: 6px 7px;
-  font-size: 11px;
+  font-size: var(--text-small);
   font-family: inherit;
 
-  &:focus { outline: 1px solid rgba(var(--primary-rgb), 0.6); outline-offset: -1px; }
+  &:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 `;
 
 const Select = styled.select`
-  appearance: none;
   width: 100%;
   min-width: 0;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--background);
   color: var(--foreground);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--border-strong);
   border-radius: 7px;
   padding: 6px 7px;
-  font-size: 11px;
+  font-size: var(--text-small);
   font-family: inherit;
 
-  option { background: #0d0e20; color: #e8fbff; }
+  option { background: var(--surface); color: var(--foreground); }
 `;
 
 const Hint = styled.div`
   font-size: 10px;
-  color: rgba(215, 250, 255, 0.55);
+  color: var(--foreground-muted);
   line-height: 1.4;
 `;
 
 const ErrorText = styled.div`
   font-size: 10px;
-  color: #ff8f8f;
+  color: var(--destructive);
   white-space: pre-wrap;
 `;
 
@@ -255,7 +253,7 @@ const CheckRow = styled.div`
   align-items: center;
   gap: 6px;
   font-size: 10px;
-  color: rgba(215, 250, 255, 0.7);
+  color: var(--foreground-muted);
 `;
 
 const Runs = styled.div`
@@ -264,8 +262,8 @@ const Runs = styled.div`
   gap: 4px;
   padding: 6px 7px;
   border-radius: 7px;
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--background);
+  border: 1px solid var(--border);
 `;
 
 const RunRow = styled.div`
@@ -273,14 +271,14 @@ const RunRow = styled.div`
   flex-direction: column;
   gap: 2px;
   padding-bottom: 4px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--border);
 
   &:last-child { border-bottom: 0; padding-bottom: 0; }
 `;
 
 const RunMeta = styled.span`
   font-size: 9px;
-  color: rgba(215, 250, 255, 0.5);
+  color: var(--foreground-muted);
   display: flex;
   gap: 6px;
   flex-wrap: wrap;

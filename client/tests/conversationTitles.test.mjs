@@ -30,15 +30,49 @@ pending.shift()([{_id:'a',title:'Stale account response',titleRevision:10}]);awa
 context=render();assert.deepEqual(context.conversations.map(c=>c._id),['b']);clean();
 console.log('PASS actual title provider: refresh, reconnect, stale revisions, workspace/account hydration isolation');
 
-// Render actual expanded tool-card JSX with a malicious fixture, never browser HTML.
+// Render the actual native disclosure using local tool evidence.
 const React = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
+const { normalizeToolCalls } = await import('../src/lib/conversationHistory.js');
 const cardSource = fs.readFileSync(new URL('../src/components/ToolCallCard.jsx', import.meta.url), 'utf8')
   .replace(/^import .*;\n/gm, '').replace(/export default ToolCallList;/, '').replace(/export /g, '');
 const transformed = await transform(cardSource, { loader: 'jsx' });
 const styled = new Proxy({}, { get: (_, tag) => () => props => React.createElement(tag, Object.fromEntries(Object.entries(props).filter(([key]) => !key.startsWith('$')))) });
-const Card = Function('React', 'memo', 'useState', 'styled', `${transformed.code};return ToolCallCard;`)(React, fn => fn, () => [true, () => {}], styled);
+const Card = Function('React', 'memo', 'styled', `${transformed.code};return ToolCallCard;`)(React, fn => fn, styled);
+const renderCard = (raw) => renderToStaticMarkup(React.createElement(Card, { call: normalizeToolCalls([raw])[0] }));
+const summaryOnly = (html) => html.match(/<summary>[\s\S]*?<\/summary>/)?.[0] ?? '';
+
+const rateLimited = renderCard({
+  toolName: 'webSearch',
+  status: 'failed',
+  output: { provider: 'github-public', status: 'rate_limit', success: false, error: 'GitHub rate-limited the profile lookup.' },
+});
+assert.ok(rateLimited.startsWith('<details><summary>'), 'native keyboard disclosure starts collapsed');
+assert.match(summaryOnly(rateLimited), /GitHub.*Rate limited/);
+assert.doesNotMatch(summaryOnly(rateLimited), /Failed|Succeeded/);
+assert.doesNotMatch(rateLimited, /<a /, 'a failed result supplies no source link');
+
+const release = renderCard({
+  toolName: 'webSearch',
+  status: 'success',
+  input: { summary: 'Latest release' },
+  output: { source: 'GitHub Releases', status: 'completed', title: 'Release v2', url: 'https://github.com/example/project/releases/tag/v2' },
+});
+assert.match(summaryOnly(release), /GitHub Releases.*Succeeded/);
+assert.doesNotMatch(summaryOnly(release), /Open source|Latest release/);
+assert.match(release, /href="https:\/\/github.com\/example\/project\/releases\/tag\/v2".*rel="noopener noreferrer"/);
+assert.match(release, /Latest release/);
+
+const unknown = renderCard({ toolName: 'webSearch', status: 'unknown', output: { summarized: true } });
+assert.match(summaryOnly(unknown), /Web Search/i);
+assert.doesNotMatch(summaryOnly(unknown), /Pending|Succeeded|Failed/);
+const noResults = renderCard({ toolName: 'webSearch', status: 'no_results' });
+assert.match(summaryOnly(noResults), /No results/);
+const pendingCard = renderCard({ toolName: 'webSearch', status: 'pending' });
+assert.match(summaryOnly(pendingCard), /Pending/);
+
 const attack = '<img src=x onerror=alert(1)><script>alert(1)</script>';
-const html = renderToStaticMarkup(React.createElement(Card, { call: { toolName: 'webSearch', status: 'success', input: { query: attack }, output: { title: attack, summary: attack } } }));
+const html = renderCard({ toolName: 'webSearch', status: 'success', input: { query: attack }, output: { title: attack, summary: attack, url: 'javascript:alert(1)' } });
 assert.ok(!html.includes('<script>')); assert.ok(!html.includes('<img')); assert.ok(html.includes('&lt;script&gt;'));
-console.log('PASS untrusted tool evidence renders as escaped text');
+assert.doesNotMatch(html, /<a /);
+console.log('PASS tool disclosure: evidence-based status, source links, and escaped details');

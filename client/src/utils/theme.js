@@ -13,7 +13,9 @@ import {
   themeIds,
 } from '../theme/themes.js';
 
-export const STORAGE_KEY = 'arc-theme';
+import { STORAGE_KEY, readTheme, markTheme } from '../theme/bootstrap.js';
+
+export { STORAGE_KEY };
 export const THEME_CHANGE_EVENT = 'arc:theme-change';
 export { DEFAULT_THEME_ID, isKnownTheme, listThemes, themeIds };
 
@@ -25,15 +27,8 @@ export const THEMES = Object.freeze(
 /** Back-compat alias for isKnownTheme. Unknown ids fall back to default. */
 export const isValidTheme = (id) => isKnownTheme(id);
 
-export const getStoredTheme = () => {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (isKnownTheme(stored)) return stored;
-  } catch {
-    // storage unavailable (private mode) — fall through to default
-  }
-  return DEFAULT_THEME_ID;
-};
+export const getStoredTheme = () =>
+  readTheme(key => localStorage.getItem(key), STORAGE_KEY, themeIds(), DEFAULT_THEME_ID);
 
 /**
  * Apply a theme via the daisyUI data-theme marker.
@@ -43,8 +38,7 @@ export const getStoredTheme = () => {
 export const applyTheme = (id) => {
   const next = isKnownTheme(id) ? id : DEFAULT_THEME_ID;
   try {
-    if (next === DEFAULT_THEME_ID) document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', next);
+    markTheme(document.documentElement, next, DEFAULT_THEME_ID);
   } catch {
     // DOM unavailable — persistence below still records intent
   }

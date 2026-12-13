@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import Icon from './ui/Icon';
 import styled from 'styled-components';
 import { useConversation } from '../contexts/ConversationContext';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
@@ -23,12 +24,12 @@ const SidebarWrapper = styled.div`
     left: 0;
     top: 0;
     z-index: 1000;
-    width: 280px;
+    width: min(280px, 90vw);
     height: 100vh;
     height: 100dvh;
     max-height: 100dvh;
     transform: translateX(${props => props.$isOpen ? '0' : '-100%'});
-    box-shadow: 4px 0 32px rgba(0, 0, 0, 0.7);
+    visibility: ${props => props.$isOpen ? 'visible' : 'hidden'};
   }
 `;
 
@@ -50,31 +51,19 @@ const SidebarHeader = styled.div`
 
 const Logo = styled.div`
   font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  background: linear-gradient(135deg, var(--primary-hex), var(--violet));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--foreground);
 `;
 
-const RailLogo = styled.div`
+const RailLogo = styled.button`
   width: 40px;
   height: 40px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.12), rgba(var(--violet-rgb), 0.08));
-  border: 1px solid rgba(var(--primary-rgb), 0.18);
-  color: var(--primary-hex);
-  font-weight: 800;
-  font-size: 12px;
-  letter-spacing: 0.06em;
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s;
-  &:hover { border-color: rgba(var(--primary-rgb), 0.35); }
+  &:hover { background: var(--surface-elevated); }
 `;
 
 const ToggleButton = styled.button`
@@ -88,9 +77,9 @@ const ToggleButton = styled.button`
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: var(--text-label);
   transition: all 0.2s;
-  &:hover { color: var(--foreground); background: rgba(255, 255, 255, 0.05); }
+  &:hover { color: var(--foreground); background: var(--surface-elevated); }
   @media (max-width: 999px) { display: none; }
 `;
 
@@ -127,10 +116,10 @@ const NewChatButton = styled.button`
   width: 100%;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(var(--primary-rgb), 0.2);
-  background: rgba(var(--primary-rgb), 0.06);
-  color: var(--primary-hex);
-  font-size: 13px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--text-small);
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
@@ -159,7 +148,7 @@ const SearchDropdown = styled.div`
   background: var(--surface-overlay);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-lg);
 `;
 
 const SearchItem = styled.button`
@@ -172,7 +161,7 @@ const SearchItem = styled.button`
   color: var(--foreground);
   cursor: pointer;
   transition: background 0.15s;
-  &:hover { background: rgba(255, 255, 255, 0.04); }
+  &:hover { background: var(--surface-elevated); }
   &:last-child { border-bottom: none; }
 `;
 
@@ -205,8 +194,8 @@ const ConversationItem = styled.button`
   text-align: left;
   padding: 8px 10px;
   border-radius: 6px;
-  border: none;
-  background: ${({ $active }) => ($active ? 'rgba(var(--primary-rgb), 0.06)' : 'transparent')};
+  border-inline-start: 2px solid ${({ $active }) => ($active ? 'var(--primary)' : 'transparent')};
+  background: ${({ $active }) => ($active ? 'rgba(var(--primary-rgb), 0.12)' : 'transparent')};
   cursor: pointer;
   transition: background 0.15s;
   display: flex;
@@ -214,7 +203,7 @@ const ConversationItem = styled.button`
   gap: 10px;
   min-width: 0;
   position: relative;
-  &:hover { background: rgba(255, 255, 255, 0.04); }
+  &:hover { background: rgba(var(--primary-rgb), 0.12); }
 `;
 
 const ConvTitle = styled.span`
@@ -223,7 +212,7 @@ const ConvTitle = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: ${({ $active }) => ($active ? 'var(--foreground)' : 'var(--foreground-muted)')};
   font-weight: ${({ $active }) => ($active ? '600' : '400')};
 `;
@@ -245,7 +234,7 @@ const DeleteButton = styled.span`
   border-radius: 4px;
   background: rgba(var(--destructive-rgb), 0.15);
   color: var(--destructive);
-  font-size: 11px;
+  font-size: var(--text-small);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
@@ -275,7 +264,7 @@ const EmptyState = styled.div`
   padding: 20px;
   text-align: center;
   color: var(--foreground-subtle);
-  font-size: 12px;
+  font-size: var(--text-small);
   line-height: 1.6;
 `;
 
@@ -299,15 +288,15 @@ const NavButton = styled.button`
   border: none;
   background: transparent;
   color: var(--foreground-muted);
-  font-size: 13px;
+  font-size: var(--text-small);
   cursor: pointer;
   transition: all 0.15s;
-  &:hover { background: rgba(255, 255, 255, 0.04); color: var(--foreground); }
+  &:hover { background: var(--surface-elevated); color: var(--foreground); }
 `;
 
 const NavDivider = styled.div`
   height: 1px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-elevated);
   margin: 8px 12px 4px;
   flex-shrink: 0;
 `;
@@ -343,22 +332,21 @@ const BottomButton = styled.button`
   border: none;
   background: transparent;
   color: var(--foreground-muted);
-  font-size: 13px;
+  font-size: var(--text-small);
   cursor: pointer;
   transition: all 0.15s;
-  &:hover { background: rgba(255, 255, 255, 0.04); color: var(--foreground); }
+  &:hover { background: var(--surface-elevated); color: var(--foreground); }
   ${({ $collapsed }) => $collapsed && `
     justify-content: center;
     padding: 10px 0;
     font-size: 0;
-    &::before { content: attr(data-icon); font-size: 16px; }
   `}
 `;
 
 const BottomIcon = styled.span`
   width: 20px;
   text-align: center;
-  font-size: 14px;
+  font-size: var(--text-label);
   flex-shrink: 0;
 `;
 
@@ -383,7 +371,7 @@ const RailConvButton = styled.button`
   border: 1px solid ${({ $active }) => ($active ? 'rgba(var(--primary-rgb), 0.35)' : 'var(--border-subtle)')};
   background: ${({ $active }) => ($active ? 'rgba(var(--primary-rgb), 0.08)' : 'transparent')};
   color: ${({ $active }) => ($active ? 'var(--primary-hex)' : 'var(--foreground-muted)')};
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 700;
   cursor: pointer;
   display: flex;
@@ -391,7 +379,7 @@ const RailConvButton = styled.button`
   justify-content: center;
   transition: all 0.15s;
   position: relative;
-  &:hover { background: rgba(255, 255, 255, 0.04); border-color: var(--border); }
+  &:hover { background: var(--surface-elevated); border-color: var(--border); }
 `;
 
 const RailTooltipHost = styled.div`
@@ -415,8 +403,8 @@ const RailTooltip = styled.span`
   background: var(--surface-overlay);
   border: 1px solid var(--border);
   color: var(--foreground);
-  font-size: 12px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  font-size: var(--text-small);
+  box-shadow: var(--shadow-lg);
   transition: opacity 0.15s, transform 0.15s;
   z-index: 20;
 `;
@@ -424,7 +412,7 @@ const RailTooltip = styled.span`
 const ConfirmOverlay = styled.div`
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -448,7 +436,7 @@ const ConfirmTitle = styled.h4`
 
 const ConfirmText = styled.p`
   margin: 8px 0 0;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--foreground-muted);
   line-height: 1.5;
 `;
@@ -479,7 +467,6 @@ export const Sidebar = ({
   onOpenSettings = () => {},
   onOpenTools = () => {},
   onOpenJobs = null,
-  onOpenAccount = () => {},
   searchFocusToken = 0,
 }) => {
   const {
@@ -538,27 +525,27 @@ export const Sidebar = ({
 
   if (collapsed) {
     return (
-      <SidebarWrapper $isOpen={isOpen} $collapsed>
+      <SidebarWrapper className="arc-chat-chrome" $isOpen={isOpen} $collapsed>
         <SidebarCore>
           <div style={{ padding: '10px 8px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
             <RailTooltipHost>
-              <RailLogo onClick={onToggleCollapse}>A</RailLogo>
+              <RailLogo type="button" onClick={onToggleCollapse} aria-label="Expand sidebar">A</RailLogo>
               <RailTooltip>Expand sidebar</RailTooltip>
             </RailTooltipHost>
             <RailTooltipHost>
-              <NewChatButton $collapsed onClick={handleNewChat} aria-label="New Chat">+</NewChatButton>
+              <NewChatButton $collapsed onClick={handleNewChat} aria-label="New Chat"><Icon name="plus" size={18} /></NewChatButton>
               <RailTooltip>New Chat</RailTooltip>
             </RailTooltipHost>
             <RailTooltipHost>
-              <BottomButton $collapsed data-icon="⌘" onClick={onCommandPaletteClick} aria-label="Command Palette" />
+              <BottomButton $collapsed onClick={onCommandPaletteClick} aria-label="Command Palette"><Icon name="commands" /></BottomButton>
               <RailTooltip>Commands (Ctrl K)</RailTooltip>
             </RailTooltipHost>
             {onOpenJobs && <RailTooltipHost>
-              <BottomButton $collapsed data-icon="◷" onClick={onOpenJobs} aria-label="Open Jobs" />
+              <BottomButton $collapsed onClick={onOpenJobs} aria-label="Open Jobs"><Icon name="clock" /></BottomButton>
               <RailTooltip>Jobs</RailTooltip>
             </RailTooltipHost>}
             <RailTooltipHost>
-              <BottomButton $collapsed data-icon="🛠️" onClick={() => { onOpenTools(); onClose(); }} aria-label="Tools" />
+              <BottomButton $collapsed onClick={() => { onOpenTools(); onClose(); }} aria-label="Tools"><Icon name="tools" /></BottomButton>
               <RailTooltip>Tools</RailTooltip>
             </RailTooltipHost>
           </div>
@@ -573,6 +560,7 @@ export const Sidebar = ({
               <RailTooltipHost key={conv._id}>
                 <RailConvButton
                   $active={activeConversationId === conv._id}
+                  aria-current={activeConversationId === conv._id ? 'true' : undefined}
                   onClick={() => switchConversation(conv._id)}
                   aria-label={conv.title || 'Conversation'}
                 >
@@ -585,12 +573,8 @@ export const Sidebar = ({
 
           <div style={{ padding: '8px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
             <RailTooltipHost>
-              <BottomButton $collapsed data-icon="⚙" onClick={onOpenSettings} aria-label="Settings" />
+              <BottomButton $collapsed onClick={onOpenSettings} aria-label="Settings"><Icon name="settings" /></BottomButton>
               <RailTooltip>Settings</RailTooltip>
-            </RailTooltipHost>
-            <RailTooltipHost>
-              <BottomButton $collapsed data-icon="👤" onClick={onOpenAccount} aria-label="Account" />
-              <RailTooltip>Account</RailTooltip>
             </RailTooltipHost>
           </div>
         </SidebarCore>
@@ -599,13 +583,13 @@ export const Sidebar = ({
   }
 
   return (
-    <SidebarWrapper $isOpen={isOpen} $collapsed={collapsed}>
+    <SidebarWrapper className="arc-chat-chrome" $isOpen={isOpen} $collapsed={collapsed}>
       <SidebarCore>
         <SidebarHeader>
           <Logo>ARC-AI</Logo>
           <div style={{ display: 'flex', gap: 4 }}>
             <ToggleButton onClick={onToggleCollapse} aria-label="Collapse sidebar">‹</ToggleButton>
-            <CloseButton onClick={onClose}>×</CloseButton>
+            <CloseButton type="button" aria-label="Close sidebar" onClick={onClose}><Icon name="close" /></CloseButton>
           </div>
         </SidebarHeader>
 
@@ -661,9 +645,8 @@ export const Sidebar = ({
             <ConversationItem
               key={conv._id}
               $active={activeConversationId === conv._id}
+              aria-current={activeConversationId === conv._id ? 'true' : undefined}
               onClick={() => { switchConversation(conv._id); onClose(); }}
-              onMouseEnter={() => {}}
-              onMouseLeave={() => {}}
             >
               <ConvTitle $active={activeConversationId === conv._id}>{conv.title}</ConvTitle>
               <ConvDate>{formatDate(conv.updatedAt)}</ConvDate>
@@ -686,13 +669,13 @@ export const Sidebar = ({
 
         <NavDivider />
         <NavSection>
-          {onOpenJobs && <NavButton onClick={onOpenJobs} aria-label="Open Jobs"><BottomIcon>◷</BottomIcon>Jobs</NavButton>}
+          {onOpenJobs && <NavButton onClick={onOpenJobs} aria-label="Open Jobs"><BottomIcon aria-hidden="true"><Icon name="clock" /></BottomIcon>Jobs</NavButton>}
           <NavButton onClick={() => { onOpenTools(); onClose(); }} aria-label="Open tools">
-            <BottomIcon>🛠️</BottomIcon>
+            <BottomIcon aria-hidden="true"><Icon name="tools" /></BottomIcon>
             <span>Tools</span>
           </NavButton>
           <NavButton onClick={onCommandPaletteClick} aria-label="Open command palette">
-            <BottomIcon>⌘</BottomIcon>
+            <BottomIcon aria-hidden="true"><Icon name="commands" /></BottomIcon>
             <span>Commands</span>
             <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--foreground-subtle)' }}>Ctrl K</span>
           </NavButton>
@@ -700,12 +683,8 @@ export const Sidebar = ({
 
         <BottomSection>
           <BottomButton onClick={onOpenSettings} aria-label="Settings">
-            <BottomIcon>⚙</BottomIcon>
+            <BottomIcon aria-hidden="true"><Icon name="settings" /></BottomIcon>
             <span>Settings</span>
-          </BottomButton>
-          <BottomButton onClick={onOpenAccount} aria-label="Account">
-            <BottomIcon>👤</BottomIcon>
-            <span>Account</span>
           </BottomButton>
         </BottomSection>
       </SidebarCore>

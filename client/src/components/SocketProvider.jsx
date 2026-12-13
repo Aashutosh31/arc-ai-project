@@ -19,6 +19,7 @@ const authFetch = async (url, options = {}) => {
 export const SocketProvider = ({ children }) => {
     const [socket, setSocket] = useState(null);
     const [isConnected, setIsConnected] = useState(false);
+    const [connectionState, setConnectionState] = useState('connecting');
     const [authInfo, setAuthInfo] = useState({
         ready: false,
         token: null,
@@ -118,6 +119,7 @@ export const SocketProvider = ({ children }) => {
         };
 
         bootstrapSession().catch((error) => {
+            if (!isCancelled) setConnectionState('offline');
             console.error('Authentication bootstrap failed:', error);
         });
 
@@ -141,6 +143,7 @@ export const SocketProvider = ({ children }) => {
         // present it in the handshake. The httpOnly cookie remains a fallback
         // for first-party/dev setups.
         const connect = async () => {
+            setConnectionState('connecting');
             let handshakeAuth = { userId: authInfo.userId };
             try {
                 const ticketRes = await authFetch(`${API_URL}/api/auth/socket-ticket`);
@@ -170,18 +173,23 @@ export const SocketProvider = ({ children }) => {
 
             newSocket.on('connect', () => {
                 setIsConnected(true);
+                setConnectionState('online');
                 console.log('✅ Socket connected for user:', authInfo.userId || 'GUEST');
             });
 
             newSocket.on('disconnect', () => {
                 setIsConnected(false);
+                setConnectionState('offline');
                 console.log('❌ Socket disconnected.');
             });
 
+            newSocket.on('connect_error', () => setConnectionState('offline'));
+            newSocket.io.on('reconnect_attempt', () => setConnectionState('connecting'));
             setSocket(newSocket);
         };
 
         connect().catch((error) => {
+            if (!isCancelled) setConnectionState('offline');
             console.error('[socket] connection setup failed:', error);
         });
 
@@ -192,7 +200,7 @@ export const SocketProvider = ({ children }) => {
     }, [authInfo.ready, authInfo.userId]);
 
     return (
-        <SocketContext.Provider value={{ socket, isConnected, authInfo, setAuthInfo }}>
+        <SocketContext.Provider value={{ socket, isConnected, connectionState, authInfo, setAuthInfo }}>
             {children}
         </SocketContext.Provider>
     );

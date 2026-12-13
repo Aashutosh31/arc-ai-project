@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import Icon from './ui/Icon';
 import { Link, useLocation } from 'react-router-dom';
-import styled, { createGlobalStyle, keyframes } from 'styled-components';
-import { LINKS } from '../constants/seoLinks';
+import styled from 'styled-components';
+import { LINKS, isAppRoute } from '../constants/seoLinks';
 
 
 const NAV_LINKS = [
@@ -13,776 +14,311 @@ const NAV_LINKS = [
   { to: '/about', label: 'About' },
 ];
 
-/* ----------------------------------------------------------------------- */
-/* Motion                                                                   */
-/* ----------------------------------------------------------------------- */
-
-const drift = keyframes`
-  0%   { transform: translate3d(0, 0, 0) scale(1); }
-  50%  { transform: translate3d(2%, -3%, 0) scale(1.06); }
-  100% { transform: translate3d(0, 0, 0) scale(1); }
-`;
-
-const pulse = keyframes`
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(var(--success-rgb), 0.5); }
-  50% { opacity: 0.6; box-shadow: 0 0 0 5px rgba(var(--success-rgb), 0); }
-`;
-
-const blink = keyframes`
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.2; }
-`;
-
-/* ----------------------------------------------------------------------- */
-/* Global reset for this shell (scoped via the wrapper, but html/body need  */
-/* the base color so unrendered edges never flash white)                   */
-/* ----------------------------------------------------------------------- */
-
-const GlobalSeoStyle = createGlobalStyle`
-  html {
-    overflow-x: hidden;
-  }
-  body {
-    background: var(--background-subtle);
-    overflow-x: hidden;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: 0.001ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.001ms !important;
-      scroll-behavior: auto !important;
-    }
-  }
-`;
-
-/* ----------------------------------------------------------------------- */
-/* Page shell + ambient background                                         */
-/* ----------------------------------------------------------------------- */
-
 const Page = styled.div`
-  position: relative;
   min-height: 100dvh;
-  width: 100%;
-  background: radial-gradient(circle at top, var(--surface-elevated) 0%, var(--background-subtle) 55%, var(--background) 100%);
+  background: var(--background);
   color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  overflow-x: hidden;
-
-  *:focus-visible {
-    outline: 2px solid var(--primary-hex);
-    outline-offset: 3px;
-    border-radius: 4px;
-  }
+  overflow-wrap: anywhere;
 `;
-
-const Mono = styled.span`
-  font-family: ui-monospace, SFMono-Regular, 'Fira Code', Menlo, Consolas, monospace;
-`;
-
-const Field = styled.div`
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  overflow: hidden;
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: -10%;
-    background-image:
-      linear-gradient(rgba(var(--primary-rgb), 0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(var(--primary-rgb), 0.05) 1px, transparent 1px);
-    background-size: 64px 64px;
-    mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 0%, transparent 75%);
-  }
-`;
-
-const Glow = styled.div`
-  position: absolute;
-  width: 520px;
-  height: 520px;
-  border-radius: 50%;
-  filter: blur(110px);
-  opacity: 0.35;
-  animation: ${drift} 22s ease-in-out infinite;
-
-  &.cyan { background: var(--primary-hex); top: -120px; left: -100px; }
-  &.violet { background: var(--accent); top: 30%; right: -160px; animation-delay: -7s; }
-  &.magenta { background: var(--secondary-hex); bottom: -160px; left: 30%; animation-delay: -14s; opacity: 0.18; }
-
-  @media (max-width: 700px) {
-    width: 280px;
-    height: 280px;
-    filter: blur(70px);
-  }
-`;
-
-/* ----------------------------------------------------------------------- */
-/* Navigation                                                               */
-/* ----------------------------------------------------------------------- */
 
 const HeaderWrap = styled.div`
   position: sticky;
   top: 0;
   z-index: 40;
-  width: 100%;
-  background: color-mix(in srgb, var(--background) 78%, transparent);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  border-bottom: 1px solid rgba(var(--primary-rgb), 0.12);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 `;
 
 const Nav = styled.header`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 16px 32px;
-  max-width: 1280px;
+  gap: var(--space-4);
+  min-height: 64px;
+  max-width: 1200px;
+  padding: var(--space-2) clamp(12px, 3vw, 32px);
   margin: 0 auto;
-
-  @media (max-width: 900px) {
-    padding: 12px 16px;
-    gap: 8px;
-  }
 `;
 
 const Logo = styled(Link)`
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-decoration: none;
   color: var(--foreground);
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 0.04em;
-  flex-shrink: 0;
+  font-size: 1.125rem;
+  font-weight: 750;
+  letter-spacing: -0.035em;
   white-space: nowrap;
-
-  span.mark {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--success);
-    box-shadow: 0 0 10px rgba(var(--success-rgb), 0.8);
-    animation: ${pulse} 2.4s ease-in-out infinite;
-    flex-shrink: 0;
-  }
-
-  span.text {
-    background: linear-gradient(135deg, var(--primary-hex) 0%, var(--accent) 60%, var(--secondary-hex) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-
-  @media (max-width: 380px) {
-    font-size: 15px;
-  }
 `;
 
 const NavLinks = styled.nav`
   display: flex;
   align-items: center;
-  gap: 4px;
-
-  @media (max-width: 900px) {
-    display: none;
-  }
+  gap: 2px;
+  @media (max-width: 960px) { display: none; }
 `;
 
 const NavItem = styled(Link)`
-  position: relative;
-  padding: 8px 14px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-decoration: none;
-  white-space: nowrap;
-  color: ${({ $active }) => ($active ? 'var(--primary-hex)' : 'rgba(255,255,255,0.65)')};
-  background: ${({ $active }) => ($active ? 'rgba(var(--primary-rgb), 0.08)' : 'transparent')};
-  transition: color 0.2s ease, background 0.2s ease;
-
-  &:hover {
-    color: var(--primary-hex);
-    background: rgba(var(--primary-rgb), 0.06);
-  }
+  color: var(--foreground-muted);
+  font-size: var(--text-label);
+  font-weight: 550;
+  &[aria-current='page'] { color: var(--selection-text); background: var(--selection); }
+  &:hover { color: var(--foreground); background: var(--hover); }
 `;
 
 const NavActions = styled.div`
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-
-  @media (max-width: 900px) {
-    gap: 8px;
-  }
+  gap: var(--space-2);
 `;
 
-/* Hidden below the nav-link breakpoint — these two move into MobileMenu
-   instead, so the top bar never has to fit four buttons on a phone. */
 const DesktopOnlyActions = styled.div`
   display: flex;
   align-items: center;
-  gap: 10px;
-
-  @media (max-width: 900px) {
-    display: none;
-  }
+  gap: var(--space-2);
+  @media (max-width: 960px) { display: none; }
 `;
 
 const GhostLink = styled.a`
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 9px 14px;
-  border-radius: 9px;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   color: var(--foreground);
-  font-size: 13px;
+  font-size: var(--text-label);
   font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: all 0.2s ease;
-
-  &:hover {
-    border-color: rgba(var(--primary-rgb), 0.5);
-    color: var(--primary-hex);
-  }
-
-  @media (max-width: 560px) {
-    span.label { display: none; }
-    padding: 9px 10px;
-  }
+  &:hover { background: var(--hover); }
 `;
 
-const SolidLink = styled.a`
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 16px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, var(--primary-hex), var(--accent));
+const SolidLink = styled(GhostLink)`
+  background: var(--primary);
+  border-color: var(--primary);
   color: var(--primary-foreground);
-  font-size: 13px;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-  box-shadow: 0 0 18px rgba(var(--primary-rgb), 0.25);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-  flex-shrink: 0;
-
-  &:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 0 26px rgba(var(--primary-rgb), 0.4);
-  }
-
-  @media (max-width: 360px) {
-    padding: 9px 12px;
-    font-size: 12.5px;
-  }
+  &:hover { background: var(--primary); filter: brightness(1.1); }
 `;
 
 const MenuButton = styled.button`
   display: none;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 9px;
-  border: 1px solid var(--border-strong);
-  background: rgba(255, 255, 255, 0.04);
+  place-items: center;
+  width: 40px;
+  height: 40px;
   color: var(--foreground);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  flex-shrink: 0;
-
-  @media (max-width: 900px) {
-    display: inline-flex;
-  }
+  &:hover { background: var(--hover); }
+  @media (max-width: 960px) { display: grid; }
 `;
 
-const MobileMenu = styled.div`
-  display: ${({ $open }) => ($open ? 'flex' : 'none')};
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 16px 18px;
-  border-top: 1px solid rgba(var(--primary-rgb), 0.1);
-
-  a {
-    padding: 12px 10px;
-    border-radius: var(--radius-sm);
-    color: var(--foreground);
-    text-decoration: none;
-    font-size: 14px;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+const MobileMenu = styled.nav`
+  display: none;
+  border-top: 1px solid var(--border);
+  padding: var(--space-3);
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  @media (max-width: 960px) {
+    display: ${({ $open }) => ($open ? 'grid' : 'none')};
+    gap: 4px;
   }
-  a.active { color: var(--primary-hex); background: rgba(var(--primary-rgb), 0.06); }
-`;
-
-const MobileMenuDivider = styled.div`
-  height: 1px;
-  margin: 8px 10px;
-  background: rgba(255, 255, 255, 0.08);
 `;
 
 const MobileMenuActions = styled.div`
   display: flex;
-  gap: 8px;
-  padding: 4px 10px 0;
-
-  a {
-    flex: 1;
-    justify-content: center;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 9px;
-  }
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 `;
 
-/* ----------------------------------------------------------------------- */
-/* Hero                                                                     */
-/* ----------------------------------------------------------------------- */
-
-const HeroWrap = styled.section`
-  position: relative;
-  z-index: 1;
-  max-width: 980px;
+const SectionEl = styled.section`
+  max-width: 1000px;
   margin: 0 auto;
-  padding: 90px 32px 50px;
-  text-align: center;
-
-  @media (max-width: 600px) {
-    padding: 48px 18px 32px;
-  }
+  padding: clamp(24px, 4vw, 48px) clamp(16px, 4vw, 32px);
 `;
 
-const EyebrowPill = styled.div`
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(var(--primary-rgb), 0.3);
-  background: rgba(var(--primary-rgb), 0.05);
+const HeroWrap = styled(SectionEl)`
+  padding-top: clamp(40px, 8vw, 96px);
+  padding-bottom: clamp(24px, 4vw, 48px);
+`;
+
+export const Section = SectionEl;
+
+export const SectionTag = styled.p`
+  margin: 0 0 var(--space-2);
   color: var(--accent-soft);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  margin-bottom: 22px;
-  max-width: 100%;
-
-  &::before {
-    content: '';
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--primary-hex);
-    box-shadow: 0 0 8px rgba(var(--primary-rgb), 0.9);
-    flex-shrink: 0;
-  }
-`;
-
-const Cursor = styled.span`
-  display: inline-block;
-  width: 6px;
-  margin-left: 1px;
-  animation: ${blink} 1.1s steps(1) infinite;
-  &::after { content: '_'; }
+  font-size: var(--text-small);
+  font-weight: 650;
 `;
 
 const HeroTitle = styled.h1`
-  font-size: 46px;
-  line-height: 1.12;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  margin: 0 0 18px;
-  background: linear-gradient(135deg, var(--foreground) 0%, var(--foreground-muted) 35%, var(--violet) 75%, var(--secondary) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-
-  @media (max-width: 720px) {
-    font-size: 30px;
-  }
-
-  @media (max-width: 380px) {
-    font-size: 25px;
-  }
+  max-width: 21ch;
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-display);
+  font-weight: 720;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
 `;
 
 const HeroLead = styled.p`
-  font-size: 17px;
-  line-height: 1.7;
+  max-width: 66ch;
   color: var(--foreground-muted);
-  max-width: 680px;
-  margin: 0 auto;
-
-  @media (max-width: 600px) {
-    font-size: 15px;
-  }
+  font-size: 1.0625rem;
+  line-height: 1.65;
 `;
 
-const StatRow = styled.div`
+const StatRow = styled.dl`
   display: grid;
-  grid-template-columns: repeat(${({ $count }) => $count || 3}, minmax(0, 1fr));
-  gap: 14px;
-  max-width: 760px;
-  margin: 38px auto 0;
-
-  @media (max-width: 720px) {
-    grid-template-columns: 1fr;
-  }
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--space-4) var(--space-6);
+  margin: var(--space-8) 0 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
 `;
 
-const StatCard = styled.div`
-  padding: 18px 16px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(var(--primary-rgb), 0.14);
-  text-align: left;
+const StatValue = styled.dt`
+  color: var(--foreground);
+  font-weight: 650;
 `;
 
-const StatValue = styled.div`
-  font-family: ui-monospace, SFMono-Regular, 'Fira Code', Menlo, Consolas, monospace;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--primary-hex);
-  margin-bottom: 6px;
-  letter-spacing: 0.01em;
-`;
-
-const StatLabel = styled.div`
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--foreground-subtle);
-`;
-
-/* ----------------------------------------------------------------------- */
-/* Body sections (exported for pages to compose with)                      */
-/* ----------------------------------------------------------------------- */
-
-const SectionEl = styled.section`
-  position: relative;
-  z-index: 1;
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 46px 32px;
-  opacity: ${({ $visible }) => ($visible ? 1 : 0)};
-  transform: translateY(${({ $visible }) => ($visible ? '0' : '18px')});
-  transition: opacity 0.6s ease, transform 0.6s ease;
-
-  @media (max-width: 600px) {
-    padding: 32px 18px;
-  }
-`;
-
-export const Section = ({ children, ...rest }) => {
-  const ref = useRef(null);
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            setVisible(true);
-            observer.disconnect();
-          }
-        });
-      },
-      { threshold: 0.15 }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  return (
-    <SectionEl ref={ref} $visible={visible} {...rest}>
-      {children}
-    </SectionEl>
-  );
-};
-
-export const SectionTag = styled.div`
-  display: inline-block;
-  font-family: ui-monospace, SFMono-Regular, 'Fira Code', Menlo, Consolas, monospace;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--violet);
-  margin-bottom: 10px;
+const StatLabel = styled.dd`
+  margin: 4px 0 0;
+  font-size: var(--text-small);
+  line-height: 1.55;
+  color: var(--foreground-muted);
 `;
 
 export const SectionHeading = styled.h2`
-  font-size: 26px;
-  font-weight: 750;
-  letter-spacing: -0.01em;
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-title);
+  font-weight: 690;
+  letter-spacing: -0.02em;
   color: var(--foreground);
-
-  @media (max-width: 600px) {
-    font-size: 21px;
-  }
 `;
 
 export const SectionText = styled.p`
-  font-size: 15.5px;
-  line-height: 1.75;
+  max-width: 72ch;
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-body);
   color: var(--foreground-muted);
-  max-width: 720px;
-  margin: 0 0 18px;
-
-  @media (max-width: 600px) {
-    font-size: 14.5px;
-  }
+  line-height: 1.7;
 `;
 
 export const BulletList = styled.ul`
-  list-style: none;
-  margin: 18px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 640px;
-
-  li {
-    position: relative;
-    padding-left: 26px;
-    font-size: 14.5px;
-    line-height: 1.6;
-    color: var(--foreground-muted);
-  }
-
-  li::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 7px;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    background: linear-gradient(135deg, var(--primary-hex), var(--accent));
-    box-shadow: 0 0 8px rgba(var(--primary-rgb), 0.5);
-    transform: rotate(45deg);
-  }
+  max-width: 72ch;
+  list-style: disc;
+  padding-inline-start: 1.25em;
+  color: var(--foreground-muted);
+  font-size: var(--text-body);
+  line-height: 1.65;
+  li + li { margin-top: var(--space-2); }
+  li::marker { color: var(--primary); }
 `;
 
 export const CardGrid = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(${({ $min }) => $min || '230px'}, 100%), 1fr));
-  gap: 16px;
-  margin-top: 22px;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: var(--space-4);
 `;
 
 export const Card = styled.div`
-  position: relative;
-  padding: 22px;
-  border-radius: 16px;
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  transition: border-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
-
-  &:hover {
-    border-color: rgba(var(--primary-rgb), 0.35);
-    transform: translateY(-3px);
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35), 0 0 24px rgba(var(--primary-rgb), 0.08);
-  }
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-6);
 `;
 
 export const CardTitle = styled.h3`
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--violet);
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--foreground);
 `;
 
 export const CardText = styled.p`
-  font-size: 14px;
-  line-height: 1.65;
   color: var(--foreground-muted);
-  margin: 0;
+  font-size: var(--text-body);
+  line-height: 1.6;
 `;
 
 export const TechRow = styled.div`
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 18px;
+  gap: var(--space-2);
 `;
 
 export const TechChip = styled.span`
-  font-family: ui-monospace, SFMono-Regular, 'Fira Code', Menlo, Consolas, monospace;
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  padding: 6px 10px;
-  border-radius: 7px;
-  color: var(--accent-soft);
-  background: rgba(var(--primary-rgb), 0.06);
-  border: 1px solid rgba(var(--primary-rgb), 0.18);
-`;
-
-export const Divider = styled.div`
-  height: 1px;
-  max-width: 980px;
-  margin: 0 auto;
-  background: linear-gradient(90deg, transparent, rgba(var(--primary-rgb), 0.18), transparent);
-`;
-
-/* ----------------------------------------------------------------------- */
-/* CTA band                                                                 */
-/* ----------------------------------------------------------------------- */
-
-const CtaWrap = styled.section`
-  position: relative;
-  z-index: 1;
-  max-width: 880px;
-  margin: 30px auto 80px;
-  padding: 42px 36px;
-  border-radius: 22px;
-  text-align: center;
-  background: var(--surface-overlay);
-  border: 1px solid rgba(var(--primary-rgb), 0.22);
-  box-shadow: 0 0 60px rgba(var(--primary-rgb), 0.08), inset 0 0 30px rgba(var(--accent-rgb), 0.06);
-
-  @media (max-width: 600px) {
-    margin: 20px 14px 56px;
-    padding: 28px 18px;
-  }
-`;
-
-const CtaTitle = styled.h2`
-  font-size: 24px;
-  font-weight: 750;
-  margin: 0 0 10px;
-  background: linear-gradient(135deg, var(--primary-hex), var(--violet));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-
-  @media (max-width: 600px) {
-    font-size: 20px;
-  }
-`;
-
-const CtaText = styled.p`
-  font-size: 15px;
-  line-height: 1.65;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   color: var(--foreground-muted);
-  max-width: 540px;
-  margin: 0 auto 26px;
+  padding: 5px var(--space-2);
+  font-size: var(--text-small);
+`;
+
+export const Divider = styled.hr`
+  max-width: 936px;
+  margin: 0 auto;
+  border: 0;
+  border-top: 1px solid var(--border);
+`;
+
+const CtaWrap = styled(SectionEl)`
+  border-top: 1px solid var(--border);
 `;
 
 const CtaButtons = styled.div`
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
   flex-wrap: wrap;
+  gap: var(--space-2);
 `;
 
-/* ----------------------------------------------------------------------- */
-/* Footer                                                                   */
-/* ----------------------------------------------------------------------- */
-
 const FooterEl = styled.footer`
-  position: relative;
-  z-index: 1;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 48px 32px 28px;
-
-  @media (max-width: 600px) {
-    padding: 32px 18px 22px;
-  }
+  border-top: 1px solid var(--border);
+  background: var(--surface);
 `;
 
 const FooterInner = styled.div`
-  max-width: 1080px;
-  margin: 0 auto;
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr;
-  gap: 32px;
-
-  @media (max-width: 760px) {
-    grid-template-columns: 1fr;
-    gap: 28px;
-  }
+  grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
+  max-width: 1000px;
+  gap: var(--space-6);
+  padding: var(--space-8) clamp(16px, 4vw, 32px);
+  margin: 0 auto;
+  @media (max-width: 520px) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 `;
 
 const FooterBrand = styled.div`
-  h3 {
-    font-size: 17px;
-    margin: 0 0 8px;
-    background: linear-gradient(135deg, var(--primary-hex), var(--accent), var(--secondary-hex));
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  p {
-    font-size: 13.5px;
-    line-height: 1.6;
-    color: var(--foreground-subtle);
-    max-width: 320px;
-    margin: 0;
-  }
+  h3 { margin: 0 0 var(--space-2); font-weight: 750; }
+  p { color: var(--foreground-muted); font-size: var(--text-small); }
+  @media (max-width: 520px) { grid-column: 1 / -1; }
 `;
 
 const FooterCol = styled.div`
-  h4 {
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--foreground-subtle);
-    margin: 0 0 14px;
-    font-weight: 700;
-  }
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-
-  a {
-    font-size: 13.5px;
-    color: var(--foreground-muted);
-    text-decoration: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    width: fit-content;
-  }
-  a:hover { color: var(--primary-hex); }
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  h4 { font-weight: 650; font-size: var(--text-label); }
+  a { display: flex; gap: 6px; align-items: center; color: var(--foreground-muted); font-size: var(--text-small); }
+  a:hover { text-decoration: underline; color: var(--foreground); }
+  svg { flex: none; width: 14px; height: 14px; }
 `;
 
 const FooterBottom = styled.div`
-  max-width: 1080px;
-  margin: 36px auto 0;
-  padding-top: 20px;
-  border-top: 1px solid var(--border-subtle);
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: var(--space-4) clamp(16px, 4vw, 32px);
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
-  font-size: 12.5px;
-  color: var(--foreground-subtle);
-
-  a { color: var(--foreground-subtle); text-decoration: none; }
-  a:hover { color: var(--primary-hex); }
+  gap: var(--space-2);
+  border-top: 1px solid var(--border);
+  color: var(--foreground-muted);
+  font-size: var(--text-small);
+  a { text-decoration: underline; }
 `;
-
-/* ----------------------------------------------------------------------- */
-/* Tiny inline icons (no extra dependency)                                 */
-/* ----------------------------------------------------------------------- */
 
 const IconBase = (props) => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props} />
@@ -822,19 +358,6 @@ export const ArrowIcon = (p) => (
   </IconBase>
 );
 
-const GridIcon = (p) => (
-  <IconBase width="14" height="14" {...p}>
-    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-    <rect x="14" y="14" width="7" height="7" rx="1.5" />
-  </IconBase>
-);
-
-/* ----------------------------------------------------------------------- */
-/* Document head — no extra dependency, just direct DOM updates            */
-/* ----------------------------------------------------------------------- */
-
 const useDocumentHead = (title, description) => {
   useEffect(() => {
     if (title) document.title = title;
@@ -853,6 +376,13 @@ const useDocumentHead = (title, description) => {
 /* ----------------------------------------------------------------------- */
 /* Layout                                                                   */
 /* ----------------------------------------------------------------------- */
+
+const PublicAction = ({ href, primary = false, children }) => {
+  const Action = primary ? SolidLink : GhostLink;
+  return isAppRoute(href)
+    ? <Action as={Link} to={href}>{children}</Action>
+    : <Action href={href} target="_blank" rel="noopener noreferrer">{children}</Action>;
+};
 
 const SeoPageLayout = ({
   title,
@@ -881,90 +411,47 @@ const SeoPageLayout = ({
 
   return (
     <Page>
-      <GlobalSeoStyle />
-      <Field>
-        <Glow className="cyan" />
-        <Glow className="violet" />
-        <Glow className="magenta" />
-      </Field>
-
       <HeaderWrap>
         <Nav>
-          <Logo to="/">
-            <span className="mark" aria-hidden="true" />
-            <span className="text">ARC·AI</span>
-          </Logo>
-
-          <NavLinks>
-            {NAV_LINKS.map((item) => (
-              <NavItem key={item.to} to={item.to} $active={location.pathname === item.to}>
-                {item.label}
-              </NavItem>
+          <Logo to="/features">ARC-AI</Logo>
+          <NavLinks aria-label="Product">
+            {NAV_LINKS.map(({ to, label }) => (
+              <NavItem key={to} to={to} aria-current={location.pathname === to ? 'page' : undefined}>{label}</NavItem>
             ))}
           </NavLinks>
 
           <NavActions>
-            <DesktopOnlyActions>
-              <GhostLink href={LINKS.repo} target="_blank" rel="noopener noreferrer">
-                <GithubIcon />
-                <span className="label">GitHub</span>
-              </GhostLink>
-              <SolidLink href={LINKS.live} target="_blank" rel="noopener noreferrer">
-                Dashboard <ArrowIcon />
-              </SolidLink>
-            </DesktopOnlyActions>
-
-            <SolidLink href={LINKS.signup} target="_blank" rel="noopener noreferrer">
-              Register
-            </SolidLink>
-
-            <MenuButton onClick={() => setMenuOpen((open) => !open)} aria-label="Toggle navigation" aria-expanded={menuOpen}>
-              {menuOpen ? <XIcon width="16" height="16" /> : <GridIcon />}
+            <DesktopOnlyActions><PublicAction href={LINKS.live}>Dashboard</PublicAction></DesktopOnlyActions>
+            <PublicAction href={LINKS.signup} primary>Register</PublicAction>
+            <MenuButton type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Toggle navigation" aria-controls="public-mobile-nav" aria-expanded={menuOpen}>
+              <Icon name={menuOpen ? 'close' : 'menu'} />
             </MenuButton>
           </NavActions>
         </Nav>
 
-        <MobileMenu $open={menuOpen}>
-          {NAV_LINKS.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              className={location.pathname === item.to ? 'active' : ''}
-              onClick={() => setMenuOpen(false)}
-            >
-              {item.label}
-            </Link>
+        <MobileMenu id="public-mobile-nav" aria-label="Product" $open={menuOpen}>
+          {NAV_LINKS.map(({ to, label }) => (
+            <NavItem key={to} to={to} aria-current={location.pathname === to ? 'page' : undefined}
+              onClick={() => setMenuOpen(false)}>{label}</NavItem>
           ))}
-
-          <MobileMenuDivider />
-
           <MobileMenuActions>
-            <SolidLink href={LINKS.live} target="_blank" rel="noopener noreferrer">
-              Dashboard
-            </SolidLink>
-            <GhostLink href={LINKS.repo} target="_blank" rel="noopener noreferrer">
-              <GithubIcon /> <span className="label">GitHub</span>
-            </GhostLink>
+            <PublicAction href={LINKS.live}>Dashboard</PublicAction>
+            <PublicAction href={LINKS.repo}><GithubIcon /> GitHub</PublicAction>
           </MobileMenuActions>
         </MobileMenu>
       </HeaderWrap>
 
       <HeroWrap>
-        {eyebrow && (
-          <EyebrowPill>
-            <Mono>{eyebrow}</Mono>
-            <Cursor aria-hidden="true" />
-          </EyebrowPill>
-        )}
+        {eyebrow && <SectionTag>{eyebrow}</SectionTag>}
         <HeroTitle>{heroTitle}</HeroTitle>
         <HeroLead>{heroLead}</HeroLead>
         {Array.isArray(stats) && stats.length > 0 && (
-          <StatRow $count={stats.length}>
+          <StatRow>
             {stats.map((stat) => (
-              <StatCard key={stat.value}>
+              <div key={stat.value}>
                 <StatValue>{stat.value}</StatValue>
                 <StatLabel>{stat.label}</StatLabel>
-              </StatCard>
+              </div>
             ))}
           </StatRow>
         )}
@@ -974,15 +461,11 @@ const SeoPageLayout = ({
 
       {(ctaTitle || ctaText) && (
         <CtaWrap>
-          {ctaTitle && <CtaTitle>{ctaTitle}</CtaTitle>}
-          {ctaText && <CtaText>{ctaText}</CtaText>}
+          {ctaTitle && <SectionHeading>{ctaTitle}</SectionHeading>}
+          {ctaText && <SectionText>{ctaText}</SectionText>}
           <CtaButtons>
-            <SolidLink href={ctaPrimaryHref} target="_blank" rel="noopener noreferrer">
-              {ctaPrimaryLabel} <ArrowIcon />
-            </SolidLink>
-            <SolidLink href={ctaSecondaryHref} target="_blank" rel="noopener noreferrer">
-              <span className="label">{ctaSecondaryLabel}</span>
-            </SolidLink>
+            <PublicAction href={ctaPrimaryHref} primary>{ctaPrimaryLabel} <ArrowIcon /></PublicAction>
+            <PublicAction href={ctaSecondaryHref}>{ctaSecondaryLabel}</PublicAction>
           </CtaButtons>
         </CtaWrap>
       )}
@@ -990,7 +473,7 @@ const SeoPageLayout = ({
       <FooterEl>
         <FooterInner>
           <FooterBrand>
-            <h3>ARC·AI</h3>
+            <h3>ARC-AI</h3>
             <p>
               An autonomous, real-time conversational agent with RAG memory, live web research,
               proactive automation, and multi-workspace execution — built on the MERN stack.
@@ -1024,20 +507,3 @@ const SeoPageLayout = ({
 };
 
 export default SeoPageLayout;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

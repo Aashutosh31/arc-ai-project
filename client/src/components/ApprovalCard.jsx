@@ -58,14 +58,14 @@ const Header = styled.div`
 
 const Title = styled.h3`
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--foreground);
 `;
 
 const Source = styled.span`
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
   margin-left: auto;
 `;
@@ -75,7 +75,7 @@ const Body = styled.div`
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-small);
   line-height: 1.55;
   color: var(--foreground-muted);
 `;
@@ -94,7 +94,7 @@ const MetaRow = styled.div`
 
 const Note = styled.p`
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--text-small);
   color: var(--foreground-subtle);
 `;
 
@@ -111,9 +111,9 @@ const Footer = styled.div`
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  font-size: 12px;
-  background: rgba(0, 0, 0, 0.12);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-small);
+  background: var(--background);
 `;
 
 const StatusDot = styled.span`
@@ -130,7 +130,7 @@ const StatusDot = styled.span`
 `;
 
 const NoteIcon = styled.span`
-  font-size: 11px;
+  font-size: var(--text-small);
   flex-shrink: 0;
 `;
 

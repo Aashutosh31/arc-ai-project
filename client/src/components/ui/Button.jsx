@@ -5,9 +5,9 @@
 import React from 'react';
 
 const VARIANTS = {
-  primary: 'bg-primary text-primary-foreground hover:brightness-110 shadow-md',
+  primary: 'bg-primary text-primary-foreground hover:brightness-110',
   secondary: 'bg-card text-foreground border border-border hover:border-primary/50',
-  ghost: 'bg-transparent text-foreground hover:bg-muted',
+  ghost: 'bg-transparent text-foreground hover:bg-[var(--hover)]',
   destructive: 'bg-destructive text-destructive-foreground hover:brightness-110',
   // Tinted outline actions (ARC settings/menu pattern): bordered, no fill shift.
   outline: 'bg-primary/[0.07] text-[var(--accent-soft)] border border-primary/25 hover:bg-primary/[0.13] whitespace-nowrap',
@@ -27,7 +27,7 @@ export const Button = React.forwardRef(function Button(
   return (
     <button
       ref={ref}
-      className={`inline-flex items-center justify-center gap-2 font-semibold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 ${VARIANTS[variant] || VARIANTS.primary} ${SIZES[size] || SIZES.md} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 font-semibold transition-all cursor-pointer disabled:bg-[var(--disabled)] disabled:text-[var(--disabled-text)] disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 ${VARIANTS[variant] || VARIANTS.primary} ${SIZES[size] || SIZES.md} ${className}`}
       {...props}
     />
   );

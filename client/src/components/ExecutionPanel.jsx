@@ -23,7 +23,7 @@ const Strip = styled.section`
   background: var(--surface);
   border: 1px solid rgba(var(--primary-rgb), 0.14);
   border-radius: 12px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   min-width: 0;
   max-width: 100%;
@@ -41,7 +41,7 @@ const StripHeader = styled.button`
   gap: 8px;
   cursor: pointer;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--text-small);
   line-height: 1.4;
 
   &:focus-visible {
@@ -65,12 +65,12 @@ const StripText = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: rgba(215, 250, 255, 0.85);
+  color: var(--foreground-muted);
 `;
 
 const StripToggle = styled.span`
-  color: rgba(215, 250, 255, 0.6);
-  font-size: 11px;
+  color: var(--foreground-muted);
+  font-size: var(--text-small);
   flex-shrink: 0;
 `;
 
@@ -78,15 +78,15 @@ const DismissButton = styled.button`
   appearance: none;
   border: 0;
   background: transparent;
-  color: rgba(215, 250, 255, 0.55);
-  font-size: 13px;
+  color: var(--foreground-muted);
+  font-size: var(--text-small);
   line-height: 1;
   padding: 2px 4px;
   border-radius: 6px;
   cursor: pointer;
   flex-shrink: 0;
 
-  &:hover { color: var(--foreground); background: rgba(255,255,255,0.06); }
+  &:hover { color: var(--foreground); background: var(--surface-elevated); }
 `;
 
 const Details = styled.div`
@@ -104,9 +104,9 @@ const StepRow = styled.div`
   gap: 8px;
   padding: 6px 8px;
   border-radius: 8px;
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(255,255,255,0.07);
-  font-size: 11px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  font-size: var(--text-small);
   min-width: 0;
 `;
 
@@ -121,7 +121,7 @@ const StepName = styled.span`
 const StepStatus = styled.span`
   margin-left: auto;
   flex-shrink: 0;
-  color: rgba(215, 250, 255, 0.65);
+  color: var(--foreground-muted);
   text-transform: lowercase;
 `;
 
@@ -183,7 +183,7 @@ const ExecutionPanel = () => {
 
       {isExpanded && (
         <Details>
-          <div style={{ fontSize: 11, color: 'rgba(215,250,255,0.6)' }}>
+          <div style={{ fontSize: 11, color: 'var(--foreground-muted)' }}>
             {presence} • {steps.length} step{steps.length === 1 ? '' : 's'}
           </div>
           {(steps.length > 0 ? steps : [{ id: 'empty', tool: 'Waiting for plan', status: 'PENDING' }]).map((step, index) => (

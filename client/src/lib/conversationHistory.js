@@ -49,7 +49,7 @@ export function deriveAttachmentFields(attachments) {
 // per executed tool as `{ toolName, input, output, status }`; accept the
 // OpenAI-shaped `{ function: { name, arguments } }` echo too so fan-out and
 // history can never disagree on the render shape.
-const TOOL_STATUSES = new Set(['success', 'failed', 'pending']);
+const TOOL_STATUSES = new Set(['success', 'failed', 'pending', 'no_results', 'cancelled']);
 
 export function normalizeToolCalls(rawCalls) {
   if (!Array.isArray(rawCalls)) return [];
@@ -58,7 +58,7 @@ export function normalizeToolCalls(rawCalls) {
     if (!raw || typeof raw !== 'object') continue;
     const name = raw.toolName ?? raw.name ?? raw.function?.name ?? null;
     if (!name) continue;
-    const status = TOOL_STATUSES.has(raw.status) ? raw.status : 'pending';
+    const status = TOOL_STATUSES.has(raw.status) ? raw.status : null;
     out.push({
       toolName: String(name),
       input: raw.input ?? raw.args ?? raw.function?.arguments ?? null,

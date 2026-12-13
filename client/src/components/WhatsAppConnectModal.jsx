@@ -4,7 +4,7 @@ import { useSocket } from '../hooks/useSocket';
 import { Button as UiButton, Input as UiInput } from './ui';
 
 const Overlay = styled.div`
-  position: fixed; inset:0; background: rgba(0,0,0,0.6); display:flex;align-items:center;justify-content:center; z-index:2000;
+  position: fixed; inset:0; background: var(--scrim); display:flex;align-items:center;justify-content:center; z-index:2000;
 `;
 const Modal = styled.div`
   background:var(--surface); padding:18px; border-radius:12px; width:420px; color:var(--foreground); border:1px solid rgba(100,120,180,0.12);
@@ -16,7 +16,7 @@ const Row = styled.div`display:flex;gap:8px;align-items:center;margin-top:12px;`
 const Info = styled.p`margin:0;color:var(--foreground);font-size:13px;`;
 const Input = styled(UiInput)`flex:1;min-width:0;`;
 // Fixed WhatsApp-blue CTA: deliberate third-party brand composition, not app theme.
-const Button = styled.button`padding:8px 12px;border-radius:8px;background:linear-gradient(90deg,#19a7ff,#7ce3ff);border:none;color:#05202b;font-weight:700;cursor:pointer;`;
+const Button = styled.button`padding:8px 12px;border-radius:8px;background:var(--primary);border:none;color:var(--primary-foreground);font-weight:700;cursor:pointer;`;
 
 export default function WhatsAppConnectModal({ isOpen, onClose, onConnected }) {
   const { socket } = useSocket();

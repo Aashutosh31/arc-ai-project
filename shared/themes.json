@@ -5,73 +5,109 @@
       "id": "default",
       "name": "ARC Midnight",
       "category": "dark",
-      "description": "Default futuristic theme",
+      "description": "Warm charcoal, off-white, and muted jade.",
       "colorScheme": "dark",
-      "preview": ["#00ffff", "#8a2be2", "#020314"]
+      "preview": [
+        "#8BC4AC",
+        "#B3BDD3",
+        "#171917"
+      ]
     },
     {
       "id": "hacker",
       "name": "Hacker",
       "category": "dark",
-      "description": "Monochrome terminal green",
+      "description": "Neutral near-black with terminal green accents.",
       "colorScheme": "dark",
-      "preview": ["#00ff00", "#4ade80", "#001100"]
+      "preview": [
+        "#A0D79F",
+        "#B9C2B6",
+        "#151817"
+      ]
     },
     {
       "id": "alert",
       "name": "Alert",
       "category": "dark",
-      "description": "High-contrast red theme",
+      "description": "Graphite surfaces with a controlled rust accent.",
       "colorScheme": "dark",
-      "preview": ["#ff0000", "#f87171", "#1a0000"]
+      "preview": [
+        "#DC9D85",
+        "#CDB4A2",
+        "#1F1D1C"
+      ]
     },
     {
       "id": "arc-light",
       "name": "ARC Light",
       "category": "light",
-      "description": "Clean daylight theme",
+      "description": "Soft white surfaces, ink text, and deep teal.",
       "colorScheme": "light",
-      "preview": ["#0284c7", "#6d28d9", "#eef1f7"]
+      "preview": [
+        "#146657",
+        "#4A6174",
+        "#F6F7F3"
+      ]
     },
     {
       "id": "cyberpunk",
       "name": "Cyberpunk",
       "category": "neon",
-      "description": "Burgundy underground with neon pink and cyan",
+      "description": "Dark plum with softened magenta and cyan.",
       "colorScheme": "dark",
-      "preview": ["#ff6584", "#00e5ff", "#460d24"]
+      "preview": [
+        "#D6A0C6",
+        "#9DC8CB",
+        "#231D27"
+      ]
     },
     {
       "id": "dracula",
       "name": "Dracula",
       "category": "dark",
-      "description": "Gothic purple and vampire pink",
+      "description": "Smoky slate-violet with lavender and soft pink.",
       "colorScheme": "dark",
-      "preview": ["#ff79c6", "#bd93f9", "#282a36"]
+      "preview": [
+        "#BEACE5",
+        "#D8AABF",
+        "#22232E"
+      ]
     },
     {
       "id": "nord",
       "name": "Nord",
       "category": "light",
-      "description": "Arctic calm with frost blues",
+      "description": "Cool fog gray, slate text, and frost blue.",
       "colorScheme": "light",
-      "preview": ["#5e81ac", "#88c0d0", "#eceff4"]
+      "preview": [
+        "#365E86",
+        "#566488",
+        "#EBEFF4"
+      ]
     },
     {
       "id": "forest",
       "name": "Forest",
       "category": "dark",
-      "description": "Deep woods greens",
+      "description": "Pine neutrals, warm stone, and fern.",
       "colorScheme": "dark",
-      "preview": ["#1fb854", "#1eb88e", "#141911"]
+      "preview": [
+        "#A1C398",
+        "#D5BA94",
+        "#171F1A"
+      ]
     },
     {
       "id": "synthwave",
       "name": "Synthwave",
       "category": "neon",
-      "description": "Retro sunset chrome and laser pink",
+      "description": "Deep indigo with muted rose and warm amber.",
       "colorScheme": "dark",
-      "preview": ["#f961b4", "#ff8b04", "#1a1033"]
+      "preview": [
+        "#D7A5BF",
+        "#E0BE8D",
+        "#201D33"
+      ]
     }
   ]
 }

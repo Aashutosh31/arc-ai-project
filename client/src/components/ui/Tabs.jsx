@@ -22,7 +22,7 @@ export function TabsList({ className = '', ...props }) {
   return (
     <div
       role="tablist"
-      className={`inline-flex gap-1 p-1 bg-muted rounded-[var(--radius-md)] ${className}`}
+      className={`inline-flex flex-wrap gap-1 p-1 bg-muted rounded-[var(--radius-md)] ${className}`}
       {...props}
     />
   );
@@ -39,7 +39,7 @@ export function Tab(props) {
       aria-selected={!!$active}
       onClick={onSelect}
       className={`px-3 h-8 text-sm font-semibold rounded-[var(--radius-sm)] transition-all cursor-pointer ${
-        $active ? 'bg-card text-foreground shadow' : 'text-muted-foreground hover:text-foreground'
+        $active ? 'bg-[var(--selection)] text-foreground' : 'text-muted-foreground hover:text-foreground'
       } ${className}`}
       {...domProps}
     />

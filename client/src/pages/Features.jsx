@@ -1,6 +1,7 @@
 // client/src/pages/Features.jsx
 
 import React from 'react';
+import ToolCallList from '../components/ToolCallCard';
 import { Link } from 'react-router-dom';
 import styled from 'styled-components';
 import SeoPageLayout, {
@@ -78,17 +79,27 @@ const Features = () => (
   <SeoPageLayout
     title="ARC-AI Features | Memory, Research, Automation, and Tooling"
     description="Explore ARC-AI features including RAG memory, live web research, automation, multi-workspace runtime, live vision, and UI actuation."
-    eyebrow="v1.0.0 · Stable release"
-    heroTitle="Six systems, one real-time assistant"
-    heroLead="ARC-AI combines long-term memory, live research, automation, multimodal perception, and action-taking tools behind a single Socket.IO pipeline. Each capability is built to be genuinely useful, not just a demo."
-    stats={[
-      { value: 'RAG + Pinecone', label: 'Personalized context that persists across conversations and workspaces.' },
-      { value: 'Groq + Gemini', label: 'Intelligent provider routing picks reasoning power or speed per task.' },
-      { value: 'Socket.IO pipeline', label: 'Hybrid REST + WebSocket runtime keeps every interaction responsive.' },
-    ]}
+    heroTitle="Research, write, and get work done with ARC-AI"
+    heroLead="A workspace for conversations that remember context, research with sources, and automate routine tasks."
     ctaTitle="See ARC-AI in action"
     ctaText="Open the live demo to chat with the assistant, or read the architecture page to see how requests are routed under the hood."
   >
+    <Section>
+      <SectionTag>Example · Public GitHub profile</SectionTag>
+      <SectionHeading>See where an answer came from</SectionHeading>
+      <SectionText>Expand a tool result to see what ARC checked and open the source it used.</SectionText>
+      <ToolCallList calls={[{
+        toolName: 'webSearch',
+        status: 'success',
+        output: {
+          source: 'GitHub',
+          status: 'completed',
+          title: 'Public profile example',
+          summary: 'ARC can reference the public GitHub profile in its reply.',
+          url: 'https://github.com/octocat',
+        },
+      }]} />
+    </Section>
     <Section>
       <SectionTag>Core capabilities</SectionTag>
       <SectionHeading>Built for real work, not just chat</SectionHeading>

@@ -9,8 +9,7 @@ import styled, { createGlobalStyle } from 'styled-components';
 import { Analytics } from "@vercel/analytics/react"
 import { applyTheme, getStoredTheme } from './utils/theme';
 
-// Apply the persisted theme before first render so reloads never flash
-// the default theme and every mount starts from the single source of truth.
+// Vite applies the theme before paint. Sync with storage at app startup too.
 applyTheme(getStoredTheme());
 
 const AuthPage = lazy(() => import('./pages/AuthPage'));
@@ -89,9 +88,7 @@ const LoadingScreen = styled.div`
   place-items: center;
   padding: 24px;
   color: var(--foreground-muted);
-  background:
-    radial-gradient(circle at top, rgba(var(--primary-rgb), 0.08), transparent 30%),
-    linear-gradient(180deg, var(--background-subtle) 0%, var(--background) 100%);
+  background: var(--background);
 `;
 
 const LoadingCard = styled.div`
@@ -117,7 +114,7 @@ const LoadingBar = styled.div`
     width: 40%;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, var(--primary), var(--accent), var(--secondary));
+    background: var(--primary);
     animation: loadingSlide 1.2s ease-in-out infinite;
   }
 

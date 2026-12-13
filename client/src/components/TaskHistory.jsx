@@ -12,7 +12,7 @@ const Wrap = styled.section`
   background: var(--surface);
   border: 1px solid rgba(var(--primary-rgb), 0.14);
   border-radius: 12px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   min-width: 0;
   max-width: 100%;
@@ -28,12 +28,12 @@ const Header = styled.button`
   align-items: center;
   gap: 8px;
   padding: 9px 10px;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
   cursor: pointer;
   text-align: left;
 
-  &:hover { background: rgba(255, 255, 255, 0.04); }
+  &:hover { background: var(--surface-elevated); }
 `;
 
 const HeaderText = styled.span`
@@ -45,8 +45,8 @@ const HeaderText = styled.span`
 `;
 
 const Toggle = styled.span`
-  color: rgba(215, 250, 255, 0.55);
-  font-size: 12px;
+  color: var(--foreground-muted);
+  font-size: var(--text-small);
 `;
 
 const List = styled.div`
@@ -64,8 +64,8 @@ const Row = styled.div`
   gap: 8px;
   padding: 7px 8px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
   min-width: 0;
 `;
 
@@ -78,7 +78,7 @@ const RowMain = styled.div`
 `;
 
 const Title = styled.span`
-  font-size: 11px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--foreground);
   overflow: hidden;
@@ -88,7 +88,7 @@ const Title = styled.span`
 
 const Meta = styled.span`
   font-size: 10px;
-  color: rgba(215, 250, 255, 0.55);
+  color: var(--foreground-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -112,13 +112,13 @@ const ResumeButton = styled.button`
 
 const ScheduleButton = styled(ResumeButton)`
   border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-elevated);
 `;
 
 const ErrorText = styled.div`
   padding: 0 10px 8px;
   font-size: 10px;
-  color: #ff8f8f;
+  color: var(--destructive);
 `;
 
 const statusLabel = (status) => {

@@ -29,7 +29,7 @@ const PipelineWrap = styled.div`
   overflow-x: auto;
   padding-bottom: 8px;
 
-  @media (max-width: 760px) {
+  @media (max-width: 920px) {
     flex-direction: column;
     gap: 18px;
   }
@@ -39,11 +39,13 @@ const Stage = styled.div`
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 150px;
+  min-width: 0;
+  flex: 1;
   text-align: center;
   flex-shrink: 0;
 
-  @media (max-width: 760px) {
+  @media (max-width: 920px) {
+    flex: none;
     flex-direction: row;
     align-items: flex-start;
     text-align: left;
@@ -60,12 +62,10 @@ const NodeCircle = styled.div`
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: ui-monospace, SFMono-Regular, 'Fira Code', Menlo, Consolas, monospace;
   font-weight: 700;
   font-size: 14px;
   color: var(--primary-foreground);
-  background: linear-gradient(135deg, var(--primary), var(--accent));
-  box-shadow: 0 0 18px rgba(var(--primary-rgb), 0.35);
+  background: var(--primary);
   flex-shrink: 0;
   position: relative;
   z-index: 2;
@@ -73,47 +73,17 @@ const NodeCircle = styled.div`
 
 const Connector = styled.div`
   flex: 1;
-  height: 2px;
+  height: 1px;
   margin-top: 23px;
-  min-width: 24px;
-  background: linear-gradient(90deg, rgba(var(--primary-rgb), 0.5), rgba(var(--accent-rgb), 0.5));
-  position: relative;
-  overflow: hidden;
+  min-width: 16px;
+  background: var(--border-strong);
 
-  &::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -30%;
-    width: 30%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, var(--foreground), transparent);
-    animation: travel 2.6s linear infinite;
-  }
-
-  @keyframes travel {
-    0% { left: -30%; }
-    100% { left: 100%; }
-  }
-
-  @media (max-width: 760px) {
-    width: 2px;
-    height: 28px;
+  @media (max-width: 920px) {
+    flex: none;
+    width: 1px;
+    height: 16px;
     min-width: 0;
     margin: 0 0 0 22px;
-
-    &::after {
-      top: -30%;
-      left: 0;
-      width: 100%;
-      height: 30%;
-      background: linear-gradient(180deg, transparent, var(--foreground), transparent);
-      animation: travel-v 2.6s linear infinite;
-    }
-    @keyframes travel-v {
-      0% { top: -30%; }
-      100% { top: 100%; }
-    }
   }
 `;
 
@@ -123,7 +93,7 @@ const StageLabel = styled.div`
   font-weight: 700;
   color: var(--foreground);
 
-  @media (max-width: 760px) {
+  @media (max-width: 920px) {
     margin-top: 2px;
   }
 `;
@@ -135,7 +105,7 @@ const StageText = styled.div`
   color: var(--foreground-subtle);
   max-width: 160px;
 
-  @media (max-width: 760px) {
+  @media (max-width: 920px) {
     max-width: none;
   }
 `;

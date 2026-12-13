@@ -17,7 +17,7 @@ export function Dialog({ open, onClose, title, className = '', children }) {
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-4"
       onClick={() => onClose?.()}
       role="presentation"
     >
@@ -26,7 +26,7 @@ export function Dialog({ open, onClose, title, className = '', children }) {
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-md bg-popover text-foreground border border-border rounded-[var(--radius-lg)] shadow-lg ${className}`}
+        className={`w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-popover text-foreground border border-border rounded-[var(--radius-lg)] shadow-lg ${className}`}
       >
         {title ? (
           <div className="px-5 pt-4 pb-2 text-base font-semibold">{title}</div>
