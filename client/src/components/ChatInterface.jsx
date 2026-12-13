@@ -936,8 +936,8 @@ const ChatInterface = ({ onOpenVoice, onOpenVision, onOpenTools, seedText }) => 
           </HistoryButton>
         )}
 
-        {activeExecution && (
-          <PresenceBar>
+        {!activeExecution?.scheduledJob && ['PLANNED', 'RUNNING'].includes(activeExecution?.status) && (
+          <PresenceBar role="status">
             <PresenceDot $status={presence} />
             <span>{presence}</span>
             <span style={{ opacity: 0.6 }}>· {activeExecution.title || 'Execution'}</span>

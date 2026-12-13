@@ -33,7 +33,7 @@ const emptyBucket = () => ({
 });
 
 const resolveWorkspaceId = (payloadWorkspaceId, executionId, executionWorkspaceMapRef, fallbackWorkspaceId) => {
-  if (payloadWorkspaceId) return String(payloadWorkspaceId);
+  if (payloadWorkspaceId !== undefined) return String(payloadWorkspaceId || 'global');
   if (executionId && executionWorkspaceMapRef.current.has(executionId)) {
     return executionWorkspaceMapRef.current.get(executionId);
   }
@@ -44,7 +44,10 @@ export const ExecutionProvider = ({ children }) => {
   const { socket } = useContext(SocketContext) || {};
   const { activeWorkspaceId, workspaceRevision } = useWorkspace();
   const [executionBuckets, setExecutionBuckets] = useState({});
-  const [plans, setPlans] = useState([]);
+  const workspaceKey = String(activeWorkspaceId || 'global');
+  const [planList, setPlanList] = useState(null);
+  const planRequest = useRef(0);
+  const plans = planList?.workspaceKey === workspaceKey ? planList.plans : [];
   const executionWorkspaceMapRef = useRef(new Map());
 
   const updateBucket = useCallback((workspaceId, updater) => {
@@ -119,6 +122,7 @@ export const ExecutionProvider = ({ children }) => {
 
   const loadPlans = useCallback(() => new Promise((resolve) => {
     if (!socket) { resolve([]); return; }
+    const request = ++planRequest.current;
     let settled = false;
     const timer = setTimeout(() => {
       if (settled) return;
@@ -129,12 +133,14 @@ export const ExecutionProvider = ({ children }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (Array.isArray(list)) setPlans(list);
+      if (request === planRequest.current && Array.isArray(list)) {
+        setPlanList({ workspaceKey, plans: list });
+      }
       resolve(Array.isArray(list) ? list : []);
     };
     try {
       socket.emit('execution.list', {
-        workspaceId: activeWorkspaceId || 'global',
+        workspaceId: workspaceKey,
         limit: 12
       }, (res) => {
         if (res && res.ok) finish(res.plans);
@@ -143,43 +149,31 @@ export const ExecutionProvider = ({ children }) => {
     } catch {
       finish(null);
     }
-  }), [socket, activeWorkspaceId]);
+  }), [socket, workspaceKey]);
 
   const resumeExecution = useCallback((planOrId) => new Promise((resolve) => {
     const isPlan = planOrId && typeof planOrId === 'object';
     const executionId = isPlan ? (planOrId.executionId || planOrId.id) : planOrId;
-    if (!socket || !executionId) {
+    if (!socket?.connected || !executionId || (isPlan && (!planOrId.resumable || !planOrId.stepCount))) {
       resolve({ ok: false, error: 'Execution unavailable' });
       return;
     }
     const planWorkspaceId = isPlan ? (planOrId.workspaceId ?? null) : null;
-    const workspaceId = planWorkspaceId || activeWorkspaceId || null;
+    const workspaceId = isPlan ? planWorkspaceId : activeWorkspaceId;
     const key = workspaceId ? String(workspaceId) : 'global';
     executionWorkspaceMapRef.current.set(executionId, key);
-    setBucketActiveExecutionId(key, executionId);
-    setBucketPresence(key, 'Resuming...');
-    upsertExecution(key, executionId, {
-      executionId,
-      title: (isPlan && planOrId.title) || 'Autonomous plan',
-      status: 'RUNNING',
-      steps: (isPlan && Array.isArray(planOrId.steps)) ? planOrId.steps : undefined
-    });
-    socket.emit('execution.resume', {
+    socket.timeout(120000).emit('execution.resume', {
       executionId,
       // The plan's own workspace is authoritative for server-side ownership.
       // null means the global workspace; it must not be replaced by the
       // currently-viewed workspace or a cross-workspace resume would fail.
-      workspaceId: planWorkspaceId
-    }, (res) => {
-      if (res && res.ok) {
-        void loadPlans();
-        resolve(res);
-      } else {
-        setBucketPresence(key, 'Resume failed');
-        resolve(res || { ok: false, error: 'resume_failed' });
-      }
+      workspaceId
+    }, (error, res) => {
+      void loadPlans();
+      resolve(error ? { ok: false, error: 'Could not confirm the outcome. Check Recent tasks before retrying.' }
+        : res || { ok: false, error: 'Could not resume this task.' });
     });
-  }), [socket, activeWorkspaceId, setBucketActiveExecutionId, setBucketPresence, upsertExecution, loadPlans]);
+  }), [socket, activeWorkspaceId, loadPlans]);
 
   const bucket = executionBuckets[String(activeWorkspaceId || 'global')] || emptyBucket();
   const executions = bucket.executions;
@@ -202,6 +196,7 @@ export const ExecutionProvider = ({ children }) => {
       upsertExecution(workspaceId, executionId, {
         executionId,
         title: data?.title || 'Autonomous plan',
+        scheduledJob: data?.scheduledJob === true,
         status: 'PLANNED',
         steps: data?.steps || []
       });
@@ -215,7 +210,10 @@ export const ExecutionProvider = ({ children }) => {
       const workspaceId = resolveWorkspaceId(data?.workspaceId, executionId, executionWorkspaceMapRef, activeWorkspaceId);
       executionWorkspaceMapRef.current.set(executionId, workspaceId);
       setBucketActiveExecutionId(workspaceId, executionId);
-      upsertExecution(workspaceId, executionId, { status: data?.status || 'RUNNING' });
+      upsertExecution(workspaceId, executionId, {
+        status: data?.status || 'RUNNING',
+        ...(data?.scheduledJob ? { scheduledJob: true } : {})
+      });
       setBucketPresence(workspaceId, presenceFromStatus(data?.status || 'running'));
     };
 
@@ -299,7 +297,7 @@ export const ExecutionProvider = ({ children }) => {
         ...current,
         executions: current.executions.map((execution) => execution.executionId === executionId ? { ...execution, status: normalizedStatus, updatedAt: Date.now() } : execution)
       }));
-      setBucketPresence(workspaceId, normalizedStatus === 'BLOCKED' ? 'Blocked — insufficient credits' : 'Completed');
+      setBucketPresence(workspaceId, presenceFromStatus(normalizedStatus));
       void loadPlans();
     };
 
@@ -359,13 +357,10 @@ export const ExecutionProvider = ({ children }) => {
     return () => socket.off('ai:agent:status', onAgentStatus);
   }, [socket, activeWorkspaceId, setBucketPresence]);
 
-  const activeExecution = useMemo(
-    () => executions.find((execution) => execution.executionId === activeExecutionId) || executions[0] || initialExecution,
-    [executions, activeExecutionId]
-  );
+  const activeExecution = executions.find((execution) => execution.executionId === activeExecutionId) || initialExecution;
 
-  const cancelActiveExecution = () => {
-    if (!socket) return;
+  const cancelActiveExecution = useCallback(() => {
+    if (!socket || activeExecution?.scheduledJob) return;
     socket.emit('ai:stream:stop');
     const workspaceId = String(activeWorkspaceId || 'global');
     setBucketPresence(workspaceId, 'Cancelled');
@@ -373,7 +368,7 @@ export const ExecutionProvider = ({ children }) => {
       ...current,
       executions: current.executions.map((execution) => execution.executionId === activeExecutionId ? { ...execution, status: 'CANCELLED', updatedAt: Date.now() } : execution)
     }));
-  };
+  }, [socket, activeExecution?.scheduledJob, activeWorkspaceId, activeExecutionId, setBucketPresence, updateBucket]);
 
   const value = useMemo(() => ({
     activeExecution,
@@ -385,7 +380,7 @@ export const ExecutionProvider = ({ children }) => {
     resumeExecution,
     cancelActiveExecution,
     setActiveExecutionId: (executionId) => setBucketActiveExecutionId(activeWorkspaceId, executionId)
-  }), [activeExecution, activeExecutionId, executions, plans, presence, loadPlans, resumeExecution, activeWorkspaceId, setBucketActiveExecutionId]);
+  }), [activeExecution, activeExecutionId, executions, plans, presence, loadPlans, resumeExecution, cancelActiveExecution, activeWorkspaceId, setBucketActiveExecutionId]);
 
   return <ExecutionContext.Provider value={value}>{children}</ExecutionContext.Provider>;
 };

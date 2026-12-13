@@ -5,7 +5,7 @@ const source=fs.readFileSync(new URL('../src/components/JobsPanel.jsx',import.me
 const body=source.match(/const createReleaseWatch = async \(event\) => \{([\s\S]*?)\n  \};/)[1];
 const requests=[];
 for(const approved of [false,true]){
- const handler=Function('releaseApproved','releaseBusy','releaseOwner','releaseRepo','activeWorkspaceId','createJob','setReleaseBusy','setError','setReleaseApproved','setReleaseOwner','setReleaseRepo','load',`return async event=>{${body}}`)(approved,false,'fixture-org','fixture-repo','fixture-workspace',async payload=>requests.push(payload),()=>{},()=>{},()=>{},()=>{},()=>{},async()=>{});
+ const handler=Function('releaseApproved','releaseBusy','releaseOwner','releaseRepo','activeWorkspaceId','createJob','setReleaseBusy','setError','setReleaseApproved','setReleaseOwner','setReleaseRepo','setShowReleaseForm','load',`return async event=>{${body}}`)(approved,false,'fixture-org','fixture-repo','fixture-workspace',async payload=>requests.push(payload),()=>{},()=>{},()=>{},()=>{},()=>{},()=>{},async()=>{});
  await handler({preventDefault(){}});
  assert.equal(requests.length,approved?1:0);
 }

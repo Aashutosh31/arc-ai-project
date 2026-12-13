@@ -34,7 +34,7 @@ const sendError = (res, error) => {
     ? 404
     : error?.code === 'UNAUTHORIZED'
       ? 401
-      : error?.code === 'INVALID_STATE' || error?.code === 'TRIGGER_EXPIRED'
+      : ['INVALID_STATE', 'TRIGGER_EXPIRED', 'JOB_NOT_RUNNABLE'].includes(error?.code)
         ? 409
         : error?.code === 'DRAFT_PROVIDER_ERROR'
           ? 503

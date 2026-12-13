@@ -10,7 +10,7 @@ const Workspace = require('../models/Workspace');
 const Execution = require('../models/Execution');
 const TaskPlanner = require('./TaskPlanner');
 const { normalizeTrigger, computeNextRun, describeTrigger } = require('../lib/jobs/schedule');
-const { evaluateJobScope, AUTONOMY_SCOPES } = require('../lib/jobs/policy');
+const { evaluateJobScope, validateScheduledPlan, AUTONOMY_SCOPES } = require('../lib/jobs/policy');
 const { resolveCapability } = require('../lib/capabilities/executionEnvelope');
 const { GUEST_PREFIX } = require('../lib/actor');
 const notifier = require('../lib/jobs/notifier');
@@ -25,10 +25,6 @@ const MAX_EVIDENCE = 8;
 const AUTO_PAUSE_FAILURES = 3;
 const LEASE_MS = 5 * 60 * 1000;
 const ORPHAN_MS = 15 * 60 * 1000;
-// A job must not be able to create more jobs when it runs. Reversible or not,
-// nested scheduling would make the ownership/lifecycle graph recursive and
-// bypass the human review that paused drafts exist for.
-const FORBIDDEN_PLAN_STEPS = new Set(['scheduleJob']);
 
 const fail = (code, message, extra = {}) => {
   const error = new Error(message);
@@ -208,7 +204,7 @@ const statusForExecution = (execution) => {
   }
 };
 
-const buildRunSocket = (io, userId) => {
+const buildRunSocket = (io, userId, workspaceId) => {
   if (!io || !userId) return null;
   const room = `user:${userId}`;
   return {
@@ -220,7 +216,9 @@ const buildRunSocket = (io, userId) => {
     isInterrupted: false,
     emit(event, payload) {
       try {
-        io.to(room).emit(event, payload);
+        io.to(room).emit(event, event.startsWith('execution.')
+          ? { ...payload, scheduledJob: true, workspaceId: workspaceId || null }
+          : payload);
       } catch {
         // Notification failure must never fail a run.
       }
@@ -335,12 +333,8 @@ class JobService {
     }
 
     const normalizedSteps = normalizeSteps(resolvedSteps);
-    const forbiddenStep = normalizedSteps.find((step) => FORBIDDEN_PLAN_STEPS.has(step.tool));
-    if (forbiddenStep) {
-      throw fail('INVALID_STEP', `A scheduled job cannot run "${forbiddenStep.tool}" as a step.`);
-    }
     const ceiling = AUTONOMY_SCOPES.includes(riskCeiling) ? riskCeiling : 'reversible';
-    const scope = evaluateJobScope({ steps: normalizedSteps, riskCeiling: ceiling }, resolveCapability);
+    const scope = validateScheduledPlan(normalizedSteps, ceiling, resolveCapability);
     if (!scope.ok) throw fail(scope.code, scope.error, { detail: scope });
 
     // Bounded autonomy: a runaway client cannot fill the scheduler with an
@@ -517,8 +511,9 @@ class JobService {
     }
 
     const now = new Date();
+    const changes = { updatedAt: now };
     if (body.title !== undefined) {
-      job.title = truncate(String(body.title || '').trim(), 140) || job.title;
+      changes.title = truncate(String(body.title || '').trim(), 140) || job.title;
     }
     if (body.trigger !== undefined) {
       const normalizedTrigger = normalizeTrigger(body.trigger, { now });
@@ -529,19 +524,22 @@ class JobService {
       if (!nextRunAt) {
         throw fail('NO_FUTURE_RUN', 'This trigger has no future occurrence.');
       }
-      job.trigger = normalizedTrigger.trigger;
-      job.nextRunAt = job.status === 'ACTIVE' ? nextRunAt : null;
+      changes.trigger = normalizedTrigger.trigger;
+      changes.nextRunAt = job.status === 'ACTIVE' ? nextRunAt : null;
     }
     if (body.notifyOn !== undefined && body.notifyOn && typeof body.notifyOn === 'object') {
-      job.notifyOn = {
+      changes.notifyOn = {
         success: body.notifyOn.success !== false,
         failure: body.notifyOn.failure !== false
       };
     }
 
-    job.updatedAt = now;
-    await job.save();
-    const payload = serializeJob(job);
+    const updated = await Job.findOneAndUpdate(
+      { _id: job._id, userId, workspaceId: job.workspaceId || null, status: job.status },
+      { $set: changes }, { new: true }
+    );
+    if (!updated) throw fail('INVALID_STATE', 'The job changed. Refresh and try again.');
+    const payload = serializeJob(updated);
     notifier.jobUpdated(userId, payload);
     return payload;
   }
@@ -558,18 +556,7 @@ class JobService {
       'action.type': 'reminder',
       status: { $in: ['ACTIVE', 'PAUSED', 'FAILED'] }
     });
-    const now = new Date();
-    for (const job of reminders) {
-      job.status = 'CANCELLED';
-      job.cancelledAt = now;
-      job.nextRunAt = null;
-      job.lockedAt = null;
-      job.lockedBy = null;
-      job.updatedAt = now;
-      await job.save();
-      this._cancelActiveRun(job._id);
-      notifier.jobUpdated(userId, serializeJob(job));
-    }
+    for (const job of reminders) await this.setStatus(job._id, 'cancel', { userId, workspaceId: scoped });
     return reminders.length;
   }
 
@@ -589,7 +576,7 @@ class JobService {
       throw fail('JOB_NOT_FOUND', 'Scheduled job not found.');
     }
     const scoped = normalizeWorkspaceId(workspaceId);
-    const job = await Job.findOne({ _id: jobId, userId });
+    const job = await Job.findOne({ _id: jobId, userId, workspaceId: scoped });
     if (!job || !sameWorkspace(job.workspaceId, scoped)) {
       throw fail('JOB_NOT_FOUND', 'Scheduled job not found.');
     }
@@ -599,44 +586,42 @@ class JobService {
   async setStatus(jobId, action, { userId, workspaceId = null } = {}) {
     const job = await this.getJob(jobId, { userId, workspaceId });
     const now = new Date();
+    const identity = { _id: job._id, userId, workspaceId: normalizeWorkspaceId(workspaceId) };
+    const previousStatus = job.status;
+    let changes;
 
     if (action === 'pause') {
       if (job.status !== 'ACTIVE') {
         throw fail('INVALID_STATE', `Cannot pause a ${job.status.toLowerCase()} job.`);
       }
-      job.status = 'PAUSED';
-      job.pausedAt = now;
-      job.nextRunAt = null;
+      changes = { status: 'PAUSED', pausedAt: now, nextRunAt: null };
     } else if (action === 'resume') {
       if (!['PAUSED', 'FAILED'].includes(job.status)) {
         throw fail('INVALID_STATE', `Cannot resume a ${job.status.toLowerCase()} job.`);
       }
       const nextRunAt = computeNextRun(job.trigger, now);
       if (!nextRunAt) throw fail('TRIGGER_EXPIRED', 'This trigger has no future occurrence.');
-      job.status = 'ACTIVE';
-      job.pausedAt = null;
-      job.lastError = null;
-      job.consecutiveFailures = 0;
-      job.nextRunAt = nextRunAt;
+      changes = { status: 'ACTIVE', pausedAt: null, lastError: null, consecutiveFailures: 0, nextRunAt };
     } else if (action === 'cancel') {
       if (['CANCELLED', 'COMPLETED'].includes(job.status)) {
         return serializeJob(job);
       }
-      job.status = 'CANCELLED';
-      job.cancelledAt = now;
-      job.nextRunAt = null;
-      job.lockedAt = null;
-      job.lockedBy = null;
-      // Stop the in-flight step loop for this job. The persisted status is
-      // what prevents any future occurrence regardless of process lifecycle.
-      this._cancelActiveRun(job._id);
+      changes = { status: 'CANCELLED', cancelledAt: now, nextRunAt: null, lockedAt: null, lockedBy: null };
     } else {
       throw fail('INVALID_ACTION', 'Unknown job action.');
     }
 
-    job.updatedAt = now;
-    await job.save();
-    const payload = serializeJob(job);
+    const status = action === 'cancel' ? { $in: ['ACTIVE', 'PAUSED', 'FAILED'] } : previousStatus;
+    const updated = await Job.findOneAndUpdate(
+      { ...identity, status }, { $set: { ...changes, updatedAt: now } }, { new: true }
+    );
+    if (!updated) {
+      const fresh = await this.getJob(jobId, { userId, workspaceId });
+      if (action === 'cancel' && ['CANCELLED', 'COMPLETED'].includes(fresh.status)) return serializeJob(fresh);
+      throw fail('INVALID_STATE', 'The job changed. Refresh and try again.');
+    }
+    if (action === 'cancel') this._cancelActiveRun(job._id);
+    const payload = serializeJob(updated);
     notifier.jobUpdated(userId, payload);
     return payload;
   }
@@ -644,7 +629,7 @@ class JobService {
   async listRuns(jobId, { userId, workspaceId = null, limit = 10 } = {}) {
     const job = await this.getJob(jobId, { userId, workspaceId });
     const capped = Math.max(1, Math.min(Number(limit) || 10, MAX_RUNS));
-    const runs = await JobRun.find({ jobId: job._id })
+    const runs = await JobRun.find({ jobId: job._id, userId, workspaceId: job.workspaceId || null })
       .sort({ createdAt: -1 })
       .limit(capped)
       .lean();
@@ -675,9 +660,15 @@ class JobService {
   // deliberately separate so the scheduler can advance nextRunAt BEFORE the
   // side effects start.
   async beginRun(job, { trigger = 'manual', scheduledFor = null } = {}) {
-    if (job.status === 'CANCELLED') {
-      throw fail('JOB_CANCELLED', 'This job is cancelled.');
-    }
+    // Admission and cancellation both write the same Job document. A lease
+    // reserves a tick; it does not authorize a run after cancellation.
+    const admitted = await Job.findOneAndUpdate({
+      _id: job._id, userId: job.userId, workspaceId: job.workspaceId || null,
+      status: trigger === 'schedule' ? 'ACTIVE' : { $in: ['ACTIVE', 'PAUSED', 'FAILED'] },
+      ...(trigger === 'schedule' && job.lockedBy ? { lockedBy: job.lockedBy, lockedAt: job.lockedAt } : {})
+    }, { $set: { updatedAt: new Date() } }, { new: true });
+    if (!admitted) throw fail('JOB_NOT_RUNNABLE', 'This schedule is no longer available to run.');
+    job = admitted;
 
     const scope = evaluateJobScope(
       { steps: (job.action && job.action.steps) || [], riskCeiling: job.riskCeiling },
@@ -847,6 +838,7 @@ class JobService {
         io.to(`user:${job.userId}`).emit('execution.created', {
           executionId: String(execution._id),
           title: job.title,
+          scheduledJob: true,
           workspaceId: job.workspaceId ? String(job.workspaceId) : null
         });
       } catch {
@@ -871,7 +863,13 @@ class JobService {
     controllers.add(controller);
     let final;
     try {
-      const started = await TaskPlanner.executePlan(execution._id, buildRunSocket(io, job.userId), {
+      const current = await Job.findById(job._id);
+      if (!current || current.status === 'CANCELLED' || controller.signal.aborted) {
+        return await this._finalizeRun(job, run, {
+          status: 'CANCELLED', summary: 'Schedule cancelled before plan execution.', executionId: execution._id
+        });
+      }
+      const started = await TaskPlanner.executePlan(execution._id, buildRunSocket(io, job.userId, job.workspaceId), {
         userId: job.userId,
         workspaceId: job.workspaceId || null,
         controller
@@ -904,18 +902,19 @@ class JobService {
     try {
       const begun = await this.beginRun(job, options);
       if (begun.duplicate || begun.blocked || !begun.execution || !begun.run) {
-        await this._releaseLease(job._id);
+        await this._releaseLease(job._id, job);
         return begun;
       }
       const run = await JobRun.findById(begun.run.runId);
       if (!run) {
-        await this._releaseLease(job._id);
+        await this._releaseLease(job._id, job);
         return begun;
       }
       await this.executeRun(job, run, begun.execution);
       return begun;
     } catch (error) {
-      await this._releaseLease(job._id);
+      await this._releaseLease(job._id, job);
+      if (options.trigger === 'schedule' && error.code === 'JOB_NOT_RUNNABLE') return null;
       throw error;
     }
   }
@@ -989,7 +988,7 @@ class JobService {
     await this._applyJobOutcome(job, status, error);
     await this._releaseLease(job._id);
 
-    if (updated) this._notify(job, updated, status);
+    this._notify(job, updated, status);
     return updated ? serializeRun(updated) : null;
   }
 
@@ -1056,13 +1055,17 @@ class JobService {
       }
     }
 
-    await Job.updateOne({ _id: job._id }, { $set: set });
+    const updated = await Job.updateOne({ _id: job._id, status: fresh.status }, { $set: set });
+    if (!updated.matchedCount) {
+      // A concurrent schedule action wins; preserve only the run outcome.
+      await Job.updateOne({ _id: job._id }, { $set: { lastRunAt: now, lastRunStatus: status } });
+    }
   }
 
-  async _releaseLease(jobId) {
+  async _releaseLease(jobId, lease = null) {
     try {
       await Job.updateOne(
-        { _id: jobId },
+        { _id: jobId, ...(lease?.lockedBy ? { lockedBy: lease.lockedBy, lockedAt: lease.lockedAt } : {}) },
         { $set: { lockedAt: null, lockedBy: null } }
       );
     } catch (error) {
@@ -1165,9 +1168,12 @@ class JobService {
       lastRunAt: null
     }).limit(25);
     for (const job of orphanOnce) {
-      job.nextRunAt = new Date();
-      await job.save();
-      notifier.jobUpdated(job.userId, serializeJob(job));
+      const updated = await Job.findOneAndUpdate(
+        { _id: job._id, status: 'ACTIVE', nextRunAt: null, lastRunAt: null,
+          $or: [{ lockedAt: null }, { lockedAt: { $lt: cutoff } }] },
+        { $set: { nextRunAt: new Date() } }, { new: true }
+      );
+      if (updated) notifier.jobUpdated(job.userId, serializeJob(updated));
     }
 
     await Job.updateMany(
@@ -1203,11 +1209,11 @@ class JobService {
       const nextRunAt = job.trigger && job.trigger.type === 'schedule'
         ? computeNextRun(job.trigger, new Date(Math.max(now.getTime(), new Date(scheduledFor).getTime())))
         : null;
-      await Job.updateOne(
-        { _id: job._id },
+      const advanced = await Job.updateOne(
+        { _id: job._id, status: 'ACTIVE', lockedBy: instanceId, lockedAt: now },
         { $set: { nextRunAt, updatedAt: new Date() } }
       );
-      claimed.push({ job, scheduledFor });
+      if (advanced.matchedCount) claimed.push({ job, scheduledFor });
     }
     return claimed;
   }

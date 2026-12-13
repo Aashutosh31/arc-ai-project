@@ -1,8 +1,17 @@
 const { v4: uuidv4 } = require('uuid');
 const Execution = require('../models/Execution');
+const JobRun = require('../models/JobRun');
 const TaskExecutor = require('./TaskExecutor');
 const ToolRecoveryManager = require('./ToolRecoveryManager');
 const WorkspaceLogger = require('../lib/WorkspaceLogger');
+const { validateScheduledPlan } = require('../lib/jobs/policy');
+const { resolveCapability } = require('../lib/capabilities/executionEnvelope');
+
+const canResume = (plan) =>
+  ['PLANNED', 'RUNNING', 'FAILED', 'BLOCKED', 'CANCELLED'].includes(plan.status)
+  && plan.steps?.some((step) => step.id && step.tool
+    && (['PENDING', 'RUNNING', 'FAILED', 'BLOCKED'].includes(step.status)
+      || (step.status === 'CANCELLED' && plan.status === 'CANCELLED')));
 
 /**
  * TaskPlanner
@@ -138,7 +147,10 @@ class TaskPlanner {
         step.status = 'CANCELLED';
         await exec.save();
         await finishExecution('CANCELLED');
-        if (socket) socket.emit('ai:plan:status', { executionId, status: 'CANCELLED' });
+        if (socket) {
+          socket.emit('ai:plan:status', { executionId, status: 'CANCELLED' });
+          socket.emit('execution.completed', { executionId, status: 'CANCELLED' });
+        }
         return exec;
       }
 
@@ -472,12 +484,15 @@ class TaskPlanner {
     const requestWorkspaceId = options.workspaceId && String(options.workspaceId) !== 'global'
       ? options.workspaceId
       : null;
-    if (requestWorkspaceId && String(exec.workspaceId || '') !== String(requestWorkspaceId)) {
+    if (String(exec.workspaceId || '') !== String(requestWorkspaceId || '')) {
       throw new Error('Execution not found in this workspace');
     }
 
     if (exec.status === 'COMPLETED') throw new Error('Execution already completed');
-    if (!exec.steps.length) throw new Error('Execution has no steps to resume');
+    if (!canResume(exec)) throw new Error('Execution has no checkpoint to resume');
+    if (await JobRun.exists({ userId: exec.userId, workspaceId: exec.workspaceId || null, executionId: exec._id })) {
+      throw new Error('Manage this run from its saved schedule.');
+    }
 
     // A plan left RUNNING (crash/restart) is resumable: completed steps are
     // skipped and the interrupted step reuses its persisted idempotency key.
@@ -494,7 +509,8 @@ class TaskPlanner {
       const actual = exec.workspaceId ? String(exec.workspaceId) : 'global';
       if (actual !== expected) return null;
     }
-    return this.serializePlan(exec);
+    const jobRun = await JobRun.exists({ userId: exec.userId, workspaceId: exec.workspaceId || null, executionId: exec._id });
+    return this.serializePlan(exec, { scheduledJob: Boolean(jobRun) });
   }
 
   async listPlans({ userId, workspaceId = null, limit = 20, status = null } = {}) {
@@ -511,10 +527,17 @@ class TaskPlanner {
       .sort({ updatedAt: -1 })
       .limit(capped)
       .lean();
-    return docs.map((doc) => this.serializePlan(doc, { summary: true }));
+    if (!docs.length) return [];
+    const scheduledIds = new Set((await JobRun.distinct('executionId', {
+      userId,
+      executionId: { $in: docs.map((doc) => doc._id) }
+    })).map(String));
+    return docs.map((doc) => this.serializePlan(doc, {
+      summary: true, scheduledJob: scheduledIds.has(String(doc._id))
+    }));
   }
 
-  serializePlan(doc, { summary = false } = {}) {
+  serializePlan(doc, { summary = false, scheduledJob = false } = {}) {
     const steps = Array.isArray(doc.steps) ? doc.steps : [];
     const base = {
       executionId: String(doc._id || doc.id || ''),
@@ -532,7 +555,9 @@ class TaskPlanner {
       succeeded: steps.filter((s) => s.status === 'SUCCEEDED').length,
       failed: steps.filter((s) => s.status === 'FAILED').length,
       blocked: steps.filter((s) => s.status === 'BLOCKED').length,
-      resumable: Boolean(doc.status && doc.status !== 'COMPLETED' && steps.length > 0)
+      scheduledJob,
+      resumable: Boolean(!scheduledJob && canResume(doc) && (doc.status !== 'RUNNING' || !this.activeExecutions.has(String(doc._id)))),
+      schedulable: !scheduledJob && doc.status === 'COMPLETED' && validateScheduledPlan(steps, 'reversible', resolveCapability).ok
     };
     if (summary) return base;
     return {

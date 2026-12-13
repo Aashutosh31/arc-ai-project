@@ -2,17 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useExecution } from '../contexts/ExecutionContext';
 
-// Compact, non-blocking execution status.
-//
-// Presentation-only by contract: this panel NEVER drives execution. It
-// renders socket status into a small collapsible strip beside the chat —
-// it never overlays the composer/messages in a blocking way, never steals
-// focus, never prevents scrolling or typing, and hiding/collapsing/closing
-// it never cancels or interrupts the underlying request (the Stop control
-// lives in the chat input, not here).
-//
-// Normal state: a one-line strip ("Using tools…" / "Completed · N tools").
-// The detailed step trace is opt-in via click-to-expand.
+// Execution detail belongs to Activity. Hiding it never stops a run.
+const EMPTY_STEPS = [];
 
 const dotPulse = keyframes`
   0%, 100% { opacity: 0.5; }
@@ -29,7 +20,7 @@ const Strip = styled.section`
   max-width: 100%;
 `;
 
-const StripHeader = styled.button`
+const StripHeader = styled.div`
   appearance: none;
   width: 100%;
   border: 0;
@@ -94,8 +85,6 @@ const Details = styled.div`
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 220px;
-  overflow-y: auto;
 `;
 
 const StepRow = styled.div`
@@ -134,9 +123,9 @@ const ExecutionPanel = () => {
   const [dismissedId, setDismissedId] = useState(null);
 
   const executionId = activeExecution?.executionId || null;
-  const steps = activeExecution?.steps || [];
+  const steps = activeExecution?.steps || EMPTY_STEPS;
   const state = String(activeExecution?.status || 'PLANNED').toUpperCase();
-  const isRunning = state === 'RUNNING' || state === 'PLANNED';
+  const isRunning = state === 'RUNNING';
 
   // A new execution un-dismisses the strip (still collapsed — opt-in).
   useEffect(() => {
@@ -145,6 +134,7 @@ const ExecutionPanel = () => {
 
   const summary = useMemo(() => {
     if (!activeExecution) return 'No active execution';
+    if (state === 'PLANNED') return 'Preparing task…';
     if (isRunning) {
       const tool = steps.find((s) => String(s.status || '').toUpperCase() === 'RUNNING')?.tool;
       return tool ? `Using ${tool}…` : 'Using tools…';
@@ -158,21 +148,16 @@ const ExecutionPanel = () => {
 
   return (
     <Strip aria-live="polite" aria-label="Tool execution status">
-      <StripHeader
-        type="button"
-        onClick={() => setIsExpanded((prev) => !prev)}
-        title={isExpanded ? 'Collapse execution details' : 'Expand execution details'}
-      >
+      <StripHeader>
         <Dot $state={state} />
         <StripText>{summary}</StripText>
-        <StripToggle>{isExpanded ? '▾' : '▸'}</StripToggle>
+        <StripToggle as="button" type="button" aria-expanded={isExpanded}
+          onClick={() => setIsExpanded((prev) => !prev)}>Details</StripToggle>
         <DismissButton
           type="button"
           aria-label="Hide execution status"
           title="Hide (does not stop execution)"
-          onClick={(e) => {
-            // Local hide only — presentation state, never execution state.
-            e.stopPropagation();
+          onClick={() => {
             setDismissedId(executionId);
             setIsExpanded(false);
           }}
@@ -184,9 +169,9 @@ const ExecutionPanel = () => {
       {isExpanded && (
         <Details>
           <div style={{ fontSize: 11, color: 'var(--foreground-muted)' }}>
-            {presence} • {steps.length} step{steps.length === 1 ? '' : 's'}
+            {isRunning || state === 'PLANNED' ? presence : summary} · {steps.length ? `${steps.length} steps` : 'No steps recorded'}
           </div>
-          {(steps.length > 0 ? steps : [{ id: 'empty', tool: 'Waiting for plan', status: 'PENDING' }]).map((step, index) => (
+          {steps.map((step, index) => (
             <StepRow key={step.id || index}>
               <StepName>{step.tool || 'Step'}</StepName>
               <StepStatus>{String(step.status || 'PENDING').toLowerCase()}</StepStatus>

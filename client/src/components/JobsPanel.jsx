@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
 import { SocketContext } from '../contexts/SocketContext';
 import { useExecution } from '../contexts/ExecutionContext';
@@ -79,12 +79,11 @@ const Body = styled.div`
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 360px;
-  overflow-y: auto;
 `;
 
 const Notice = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
   padding: 7px 8px;
@@ -108,9 +107,11 @@ const SmallButton = styled.button`
   font-size: 10px;
   font-weight: 600;
   border-radius: 7px;
-  padding: 4px 8px;
+  padding: 7px 8px;
+  min-height: 36px;
   cursor: pointer;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 
   &:hover:not(:disabled) { background: rgba(var(--primary-rgb), 0.22); }
   &:disabled { opacity: 0.55; cursor: default; }
@@ -205,7 +206,7 @@ const Label = styled.label`
   text-transform: uppercase;
   color: var(--foreground-muted);
   flex: 1;
-  min-width: 110px;
+  min-width: min(100%, 110px);
 `;
 
 const Control = styled.input`
@@ -218,6 +219,7 @@ const Control = styled.input`
   padding: 6px 7px;
   font-size: var(--text-small);
   font-family: inherit;
+  @media (max-width: 999px) { font-size: 16px; }
 
   &:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 `;
@@ -232,6 +234,7 @@ const Select = styled.select`
   padding: 6px 7px;
   font-size: var(--text-small);
   font-family: inherit;
+  @media (max-width: 999px) { font-size: 16px; }
 
   option { background: var(--surface); color: var(--foreground); }
 `;
@@ -361,11 +364,15 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
   const [releaseRepo, setReleaseRepo] = useState('');
   const [releaseApproved, setReleaseApproved] = useState(false);
   const [releaseBusy, setReleaseBusy] = useState(false);
+  const [showReleaseForm, setShowReleaseForm] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const jobActionPending = useRef(false);
+  const planFormRef = useRef(null);
   const [confirmCancelId, setConfirmCancelId] = useState(null);
+  const [cancelError, setCancelError] = useState(null);
   const [runsByJob, setRunsByJob] = useState({});
   const [showForm, setShowForm] = useState(false);
   const [showDraftForm, setShowDraftForm] = useState(false);
@@ -396,7 +403,7 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
   const [creating, setCreating] = useState(false);
 
   const planOptions = useMemo(
-    () => plans.filter((plan) => plan && plan.executionId && (plan.stepCount === undefined || plan.stepCount > 0)),
+    () => plans.filter((plan) => plan?.executionId && plan.schedulable === true && plan.stepCount > 0),
     [plans]
   );
 
@@ -456,12 +463,13 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
   useEffect(() => {
     const onScheduleRequest = (event) => {
       const executionId = event?.detail?.executionId;
-      if (!executionId) return;
-      setSelectedPlanId(executionId);
       const plan = planOptions.find((item) => item.executionId === executionId);
-      if (plan?.title) setTitle(plan.title);
+      if (!plan) return;
+      setSelectedPlanId(executionId);
+      setTitle(plan.title || 'Scheduled job');
       setShowForm(true);
       setExpanded(true);
+      requestAnimationFrame(() => planFormRef.current?.focus());
     };
     window.addEventListener('arc:schedule-plan', onScheduleRequest);
     return () => window.removeEventListener('arc:schedule-plan', onScheduleRequest);
@@ -477,25 +485,38 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
   };
 
   const handleJobAction = async (job, action) => {
+    if (jobActionPending.current) return;
+    jobActionPending.current = true;
     setBusyId(job.jobId);
     setError(null);
+    setCancelError(null);
     setNotice(null);
     try {
       if (action === 'pause') await pauseJob(job.jobId, activeWorkspaceId || undefined);
       else if (action === 'resume') await resumeJob(job.jobId, activeWorkspaceId || undefined);
-      else if (action === 'cancel') await cancelJob(job.jobId, activeWorkspaceId || undefined);
+      else if (action === 'cancel') {
+        const { job: saved } = await cancelJob(job.jobId, activeWorkspaceId || undefined);
+        setJobs((items) => items.map((item) => item.jobId === saved.jobId ? saved : item));
+        setNotice({
+          title: saved.status === 'CANCELLED' ? 'Future runs cancelled' : 'Schedule already ended',
+          summary: 'A run that already started may finish. Run history is kept.'
+        });
+        setConfirmCancelId(null);
+        if (editJobId === job.jobId) setEditJobId(null);
+      }
       else if (action === 'run') {
         const result = await runJobNow(job.jobId, activeWorkspaceId || undefined);
         if (result?.blocked) {
           setError(result?.run?.error || 'This job was blocked by its permission scope.');
         }
       }
-      await load();
+      if (action !== 'cancel') await load();
     } catch (err) {
-      setError(err?.message || 'Could not update this job.');
+      if (action === 'cancel') setCancelError(err?.message || 'Could not cancel this schedule.');
+      else setError(err?.message || 'Could not update this job.');
     } finally {
       setBusyId(null);
-      setConfirmCancelId(null);
+      jobActionPending.current = false;
     }
   };
 
@@ -520,13 +541,21 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
     }
   };
 
-  const toggleDraftForm = () => {
-    setShowDraftForm((value) => !value);
+  const discardDraft = () => {
+    setShowDraftForm(false);
+    setDraftPrompt('');
+    setDraft(null);
+    setDraftWarnings([]);
+    setTimezone(defaultTimezone());
     setError(null);
-    if (showDraftForm) {
-      setDraft(null);
-      setDraftWarnings([]);
-    }
+  };
+
+  const discardReleaseDraft = () => {
+    setShowReleaseForm(false);
+    setReleaseApproved(false);
+    setReleaseOwner('');
+    setReleaseRepo('');
+    setError(null);
   };
 
   const createReleaseWatch = async (event) => {
@@ -539,6 +568,7 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
         releaseWatch:{provider:'github-public',owner:releaseOwner.trim(),repo:releaseRepo.trim(),approved:true},
         trigger:{type:'schedule',cron:'0 * * * *',timezone:'UTC'}});
       setReleaseApproved(false); setReleaseOwner(''); setReleaseRepo('');
+      setShowReleaseForm(false);
       await load();
     } catch (err) { setError(err?.message || 'Could not create release watch.'); }
     finally { setReleaseBusy(false); }
@@ -658,12 +688,26 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
   };
 
   const startForm = () => {
-    setShowForm((value) => !value);
+    setShowForm(true);
     setError(null);
     if (!selectedPlanId && planOptions[0]) {
       setSelectedPlanId(planOptions[0].executionId);
       setTitle(planOptions[0].title || 'Scheduled job');
     }
+  };
+
+  const discardPlanDraft = () => {
+    setShowForm(false);
+    setSelectedPlanId('');
+    setTitle('');
+    setMode('schedule');
+    setPreset('daily');
+    setCron(PRESETS[0].cron);
+    setRunAt(defaultOnceValue());
+    setTimezone(defaultTimezone());
+    setNotifySuccess(true);
+    setNotifyFailure(true);
+    setError(null);
   };
 
   const submit = async (event) => {
@@ -694,7 +738,7 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
         trigger,
         notifyOn: { success: notifySuccess, failure: notifyFailure }
       });
-      setShowForm(false);
+      discardPlanDraft();
       setNotice({ title: 'Scheduled job created', status: 'SUCCEEDED', summary: 'It will run inside its read/reversible permission scope.', error: '' });
       await load();
     } catch (err) {
@@ -711,7 +755,7 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
 
   return (
     <Wrap aria-label="Scheduled jobs">
-      <Header type="button" onClick={() => setExpanded((value) => !value)}>
+      <Header type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
         <span aria-hidden="true">◷</span>
         <HeaderText>{headerText}</HeaderText>
         {unreadCount > 0 && <Count>{unreadCount}</Count>}
@@ -720,6 +764,7 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
 
       {expanded && (
         <Body>
+          {error && <ErrorText role="alert">{error}</ErrorText>}
           <Notice>
             <NoticeText>
               Scheduled jobs run unattended only for read/reversible capabilities. Consequential actions stay interactive.
@@ -730,7 +775,7 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
           </Notice>
 
           {notice && (
-            <Notice>
+            <Notice role="status">
               <NoticeText>
                 <strong>{notice.title}</strong>
                 {notice.summary ? ` — ${notice.summary}` : ''}
@@ -795,19 +840,25 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
                       Edit
                     </SmallButton>
                   )}
-                  {!['CANCELLED', 'COMPLETED'].includes(job.status) && (
-                    confirmCancelId === job.jobId ? (
-                      <SmallButton type="button" disabled={isBusy} onClick={() => handleJobAction(job, 'cancel')}>
-                        Confirm cancel
-                      </SmallButton>
-                    ) : (
-                      <SmallButton type="button" disabled={isBusy} onClick={() => setConfirmCancelId(job.jobId)}>
-                        Cancel
-                      </SmallButton>
-                    )
+                  {['ACTIVE', 'PAUSED', 'FAILED'].includes(job.status) && confirmCancelId !== job.jobId && (
+                    <SmallButton type="button" disabled={isBusy} onClick={() => { setCancelError(null); setConfirmCancelId(job.jobId); }}>
+                      Cancel schedule
+                    </SmallButton>
                   )}
                 </ActionRow>
 
+                {confirmCancelId === job.jobId && (
+                  <Notice role="group" aria-label={`Cancel schedule: ${job.title}`}>
+                    <NoticeText>Cancel future runs? A run that already started may finish. History is kept.</NoticeText>
+                    {cancelError && <ErrorText role="alert">{cancelError}</ErrorText>}
+                    <ActionRow>
+                      <SmallButton type="button" disabled={isBusy} onClick={() => setConfirmCancelId(null)}>Keep schedule</SmallButton>
+                      <SmallButton type="button" disabled={isBusy} onClick={() => handleJobAction(job, 'cancel')}>
+                        {isBusy ? 'Cancelling…' : 'Confirm cancellation'}
+                      </SmallButton>
+                    </ActionRow>
+                  </Notice>
+                )}
                 {runs && (
                   <Runs>
                     {!runs.length && <Hint>No runs yet.</Hint>}
@@ -836,14 +887,14 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
             );
           })}
 
-          {planOptions.length > 0 && (
+          {!showForm && planOptions.length > 0 && (
             <SmallButton type="button" onClick={startForm}>
-              {showForm ? 'Close' : 'New schedule'}
+              New schedule from plan
             </SmallButton>
           )}
 
           {showForm && planOptions.length > 0 && (
-            <Form onSubmit={submit}>
+            <Form ref={planFormRef} tabIndex={-1} onSubmit={submit}>
               <FieldRow>
                 <Label>
                   Plan
@@ -955,6 +1006,7 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
               </Hint>
 
               <ActionRow>
+                <SmallButton type="button" disabled={creating} onClick={discardPlanDraft}>Discard draft</SmallButton>
                 <SmallButton type="submit" disabled={creating}>
                   {creating ? 'Scheduling…' : 'Schedule job'}
                 </SmallButton>
@@ -968,24 +1020,20 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
             </Hint>
           )}
 
-          {planOptions.length > 0 && (
-            <SmallButton type="button" onClick={startForm}>
-              {showForm ? 'Close' : 'New schedule from plan'}
-            </SmallButton>
-          )}
-
-          <Form onSubmit={createReleaseWatch}>
+          {!showReleaseForm && <SmallButton type="button" onClick={() => setShowReleaseForm(true)}>New GitHub release watch</SmallButton>}
+          {showReleaseForm && <Form onSubmit={createReleaseWatch}>
             <strong>Public GitHub release watch</strong>
             <p>Check hourly. The first observation is quiet; notify once when the latest published release changes.</p>
             <Label>GitHub owner<Control required value={releaseOwner} onChange={e => {setReleaseOwner(e.target.value); setReleaseApproved(false);}} /></Label>
             <Label>Repository name<Control required value={releaseRepo} onChange={e => {setReleaseRepo(e.target.value); setReleaseApproved(false);}} /></Label>
             <Label><input type="checkbox" checked={releaseApproved} onChange={e => setReleaseApproved(e.target.checked)} required />I approve read-only hourly checks of this public repository and in-app release alerts.</Label>
-            <SmallButton type="submit" disabled={!releaseApproved || releaseBusy}>Approve and create release watch</SmallButton>
-          </Form>
+            <ActionRow>
+              <SmallButton type="button" disabled={releaseBusy} onClick={discardReleaseDraft}>Discard draft</SmallButton>
+              <SmallButton type="submit" disabled={!releaseApproved || releaseBusy}>Approve and create release watch</SmallButton>
+            </ActionRow>
+          </Form>}
 
-          <SmallButton type="button" onClick={toggleDraftForm}>
-            {showDraftForm ? 'Cancel draft' : 'Describe a job'}
-          </SmallButton>
+          {!showDraftForm && <SmallButton type="button" onClick={() => setShowDraftForm(true)}>Describe a job</SmallButton>}
 
           {showDraftForm && (
             <Form onSubmit={previewDraft}>
@@ -1010,6 +1058,7 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
                 </Label>
               </FieldRow>
               <ActionRow>
+                <SmallButton type="button" disabled={drafting || draftCreating} onClick={discardDraft}>Discard draft</SmallButton>
                 <SmallButton type="submit" disabled={drafting}>
                   {drafting ? 'Drafting…' : 'Preview'}
                 </SmallButton>
@@ -1051,9 +1100,6 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
                 <ErrorText>Warning: {draftWarnings.join(' ')}</ErrorText>
               )}
               <ActionRow>
-                <SmallButton type="button" disabled={draftCreating} onClick={toggleDraftForm}>
-                  {draftCreating ? 'Creating…' : 'Cancel'}
-                </SmallButton>
                 <SmallButton type="submit" disabled={draftCreating}>
                   {draftCreating ? 'Creating…' : 'Create job'}
                 </SmallButton>
@@ -1122,7 +1168,7 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
               </CheckRow>
               <ActionRow>
                 <SmallButton type="button" disabled={busyId === editJobId} onClick={() => setEditJobId(null)}>
-                  Cancel
+                  Discard edits
                 </SmallButton>
                 <SmallButton type="submit" disabled={busyId === editJobId}>
                   {busyId === editJobId ? 'Updating…' : 'Update job'}
@@ -1131,7 +1177,6 @@ const JobsPanel = ({ initiallyExpanded = false }) => {
             </Form>
           )}
 
-          {error && <ErrorText>{error}</ErrorText>}
         </Body>
       )}
     </Wrap>

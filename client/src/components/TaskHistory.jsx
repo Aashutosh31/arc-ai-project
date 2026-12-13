@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
 import { useExecution } from '../contexts/ExecutionContext';
 
@@ -54,12 +54,11 @@ const List = styled.div`
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 240px;
-  overflow-y: auto;
 `;
 
 const Row = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 7px 8px;
@@ -83,7 +82,7 @@ const Title = styled.span`
   color: var(--foreground);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 `;
 
 const Meta = styled.span`
@@ -91,7 +90,7 @@ const Meta = styled.span`
   color: var(--foreground-muted);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 `;
 
 const ResumeButton = styled.button`
@@ -132,47 +131,49 @@ const statusLabel = (status) => {
   }
 };
 
-const TaskHistory = () => {
-  const { plans = [], resumeExecution, activeExecution } = useExecution();
-  const [expanded, setExpanded] = useState(false);
+const TaskHistory = ({ allowSchedule }) => {
+  const { plans = [], resumeExecution, executions = [] } = useExecution();
+  const [expanded, setExpanded] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState(null);
+  const resumePending = useRef(false);
 
   const visible = useMemo(
     () => plans.filter((plan) => plan && plan.executionId),
     [plans]
   );
 
-  if (!visible.length) return null;
-
-  const resumableCount = visible.filter((plan) => plan.resumable).length;
-  const headerText = resumableCount
-    ? `Recent tasks · ${resumableCount} resumable`
-    : `Recent tasks (${visible.length})`;
-
   const handleResume = async (plan) => {
+    if (resumePending.current) return;
+    resumePending.current = true;
     setBusyId(plan.executionId);
     setError(null);
-    const result = await resumeExecution(plan);
-    setBusyId(null);
-    if (!result?.ok) setError(result?.error || 'Could not resume this task.');
-    else setExpanded(false);
+    try {
+      const result = await resumeExecution(plan);
+      if (!result?.ok) setError(result?.error || 'Could not resume this task.');
+    } finally {
+      resumePending.current = false;
+      setBusyId(null);
+    }
   };
 
   return (
     <Wrap aria-label="Recent task history">
-      <Header type="button" onClick={() => setExpanded((prev) => !prev)}>
+      <Header type="button" aria-expanded={expanded} onClick={() => setExpanded((prev) => !prev)}>
         <span aria-hidden="true">☰</span>
-        <HeaderText>{headerText}</HeaderText>
+        <HeaderText>Recent tasks ({visible.length})</HeaderText>
         <Toggle>{expanded ? '▾' : '▸'}</Toggle>
       </Header>
 
       {expanded && (
         <List>
+          {!visible.length && <Meta>No recent tasks.</Meta>}
           {visible.map((plan) => {
-            const isLive = activeExecution?.executionId === plan.executionId
-              && String(plan.status || '').toUpperCase() === 'RUNNING';
-            const canResume = Boolean(plan.resumable) && !isLive;
+            const live = executions.find((execution) => execution.executionId === plan.executionId);
+            const status = live?.status || plan.status;
+            const isLive = ['PLANNED', 'RUNNING'].includes(live?.status);
+            const canResume = plan.resumable === true && plan.stepCount > 0 && !isLive && status !== 'COMPLETED';
+            const canSchedule = allowSchedule && plan.schedulable === true && plan.stepCount > 0 && status === 'COMPLETED';
             const stepSummary = plan.stepCount
               ? `${plan.succeeded || 0}/${plan.stepCount} steps`
               : 'no steps';
@@ -181,22 +182,25 @@ const TaskHistory = () => {
                 <RowMain>
                   <Title title={plan.title}>{plan.title || 'Autonomous plan'}</Title>
                   <Meta>
-                    {statusLabel(plan.status)} · {stepSummary}
+                    {statusLabel(status)} · {stepSummary}
                     {plan.resumeCount ? ` · resumed ${plan.resumeCount}×` : ''}
                     {plan.lastError ? ` · ${plan.lastError}` : ''}
                   </Meta>
+                  {['FAILED', 'BLOCKED', 'CANCELLED'].includes(status) && !canResume && (
+                    <Meta>{plan.scheduledJob ? 'Open its schedule to view run history.' : 'No resumable checkpoint. Start a new request in chat.'}</Meta>
+                  )}
                 </RowMain>
                 {canResume && (
                   <ResumeButton
                     type="button"
-                    disabled={busyId === plan.executionId}
+                    disabled={busyId !== null}
                     title="Continue this plan without re-running completed steps"
                     onClick={() => handleResume(plan)}
                   >
                     {busyId === plan.executionId ? 'Resuming…' : 'Resume'}
                   </ResumeButton>
                 )}
-                <ScheduleButton
+                {canSchedule && <ScheduleButton
                   type="button"
                   title="Schedule this plan as a durable job"
                   onClick={() => {
@@ -206,14 +210,14 @@ const TaskHistory = () => {
                   }}
                 >
                   Schedule
-                </ScheduleButton>
+                </ScheduleButton>}
               </Row>
             );
           })}
         </List>
       )}
 
-      {error && <ErrorText>{error}</ErrorText>}
+      {error && <ErrorText role="alert">{error}</ErrorText>}
     </Wrap>
   );
 };

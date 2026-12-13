@@ -85,10 +85,32 @@ const evaluateJobScope = ({ steps = [], riskCeiling = 'reversible' }, resolveCap
   return { ok: true, steps: classified, ceiling };
 };
 
+// Keep the schedule picker and job creation on the same policy.
+const validateScheduledPlan = (steps, riskCeiling, resolveCapability) => {
+  if (!Array.isArray(steps) || !steps.length) {
+    return { ok: false, code: 'NO_STEPS', error: 'A job needs at least one plan step.' };
+  }
+  if (steps.length > 20) {
+    return { ok: false, code: 'TOO_MANY_STEPS', error: 'A job may contain at most 20 steps.' };
+  }
+  for (const step of steps) {
+    const tool = String(step?.tool || '').trim();
+    if (!tool || tool === 'scheduleJob') {
+      return { ok: false, code: 'INVALID_STEP', error: 'Every job step needs a supported tool name. Nested scheduling is not allowed.' };
+    }
+    try {
+      if (JSON.stringify(step.args ?? {}).length <= 16 * 1024) { continue; }
+    } catch { /* invalid arguments */ }
+    return { ok: false, code: 'INVALID_STEP', error: `Arguments for ${tool} cannot be scheduled.` };
+  }
+  return evaluateJobScope({ steps, riskCeiling }, resolveCapability);
+};
+
 module.exports = {
   RISK_SCOPES,
   AUTONOMY_SCOPES,
   SCOPE_RANK,
   resolveStepScope,
-  evaluateJobScope
+  evaluateJobScope,
+  validateScheduledPlan
 };

@@ -64,5 +64,6 @@ const JobRunSchema = new mongoose.Schema({
 JobRunSchema.index({ jobId: 1, occurrenceKey: 1 }, { unique: true });
 JobRunSchema.index({ jobId: 1, createdAt: -1 });
 JobRunSchema.index({ userId: 1, workspaceId: 1, notificationRead: 1, createdAt: -1 });
+JobRunSchema.index({ userId: 1, executionId: 1 });
 
 module.exports = mongoose.model('JobRun', JobRunSchema);

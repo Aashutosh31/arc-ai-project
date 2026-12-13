@@ -29,7 +29,7 @@ test('fixed provider rejects URLs, alternate providers, missing approval and pri
 
 test('actual jobService fixture runs: baseline, unchanged, one new alert, duplicate, failures retain baseline', async () => {
   const originals = {observe:provider.observe,create:JobRun.create,findOne:JobRun.findOne,
-    find:Job.findById,update:Job.updateOne,finalize:service._finalizeRun};
+    find:Job.findById,admit:Job.findOneAndUpdate,update:Job.updateOne,finalize:service._finalizeRun};
   const job = {_id:new mongoose.Types.ObjectId(),userId:new mongoose.Types.ObjectId(),workspaceId:null,
     status:'ACTIVE',title:'Fixture releases',riskCeiling:'read',releaseBaseline:null,
     action:{type:'releaseWatch',releaseWatch:config,steps:[]}};
@@ -41,6 +41,12 @@ test('actual jobService fixture runs: baseline, unchanged, one new alert, duplic
   };
   JobRun.findOne=query=>({lean:async()=>runs.get(query.occurrenceKey)});
   Job.findById=()=>({lean:async()=>({...job})});
+  Job.findOneAndUpdate=async (query) => {
+    assert.equal(query._id, job._id);
+    assert.equal(query.userId, job.userId);
+    assert.equal(query.status, 'ACTIVE');
+    return { ...job };
+  };
   Job.updateOne=async(query,update)=>{
     if(update.$inc) return {modifiedCount:1};
     if(job.releaseBaseline!==query.releaseBaseline)return {modifiedCount:0};
@@ -75,7 +81,7 @@ test('actual jobService fixture runs: baseline, unchanged, one new alert, duplic
     const blocked=await run('08');assert.equal(blocked.run.status,'FAILED');assert.equal(job.releaseBaseline,'102');
   } finally {
     provider.observe=originals.observe;JobRun.create=originals.create;JobRun.findOne=originals.findOne;
-    Job.findById=originals.find;Job.updateOne=originals.update;service._finalizeRun=originals.finalize;
+    Job.findById=originals.find;Job.findOneAndUpdate=originals.admit;Job.updateOne=originals.update;service._finalizeRun=originals.finalize;
   }
 });
 

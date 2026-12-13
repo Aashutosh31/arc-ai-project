@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:jobs": "node tests/jobsPreview.test.mjs && node tests/releaseWatch.test.mjs",
+    "test:jobs": "node tests/jobsPreview.test.mjs && node tests/releaseWatch.test.mjs && node tests/activityLifecycle.test.mjs",
     "test:conversation": "node tests/newConversation.test.mjs && node tests/conversationTitles.test.mjs",
     "test": "npm run test:appearance && npm run test:conversation && npm run test:turn-state && npm run test:jobs && npm run test:approvals && npm run test:voice-state && npm run test:voice",
     "test:appearance": "node scripts/testAppearance.mjs",

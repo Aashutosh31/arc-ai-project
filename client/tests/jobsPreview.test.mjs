@@ -18,8 +18,8 @@ assert.equal(error,null); assert.equal(draft.title,'Synthetic preview'); assert.
 assert.equal(JSON.parse(requests[0].options.body).workspaceId,'synthetic-workspace');
 assert.ok(!requests.some(r=>r.url.endsWith('/api/jobs/')),'preview must not create a job');
 const dashboard = read('../src/pages/DashboardPage.jsx');
-assert.match(dashboard,/showJobs \|\| activeExecution/);
-assert.match(dashboard,/initiallyExpanded=\{showJobs\}/);
+assert.match(dashboard,/\{showJobs && \(\s*<ActivityPanel/);
+assert.match(dashboard,/<JobsPanel .* initiallyExpanded/);
 assert.match(dashboard,/authInfo\?\.authType !== 'guest'/);
 assert.equal((read('../src/components/Sidebar.jsx').match(/aria-label="Open Jobs"/g)||[]).length,2);
 for (const file of ['../src/components/JobsPanel.jsx','../src/pages/DashboardPage.jsx','../src/components/Sidebar.jsx']) await transform(read(file),{loader:'jsx'});

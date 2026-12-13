@@ -1,11 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Icon from '../components/ui/Icon';
 import styled from 'styled-components';
 import { useSocket } from '../hooks/useSocket';
 import { API_URL } from '../config';
 import { ConversationProvider, useConversation } from '../contexts/ConversationContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
-import { useExecution } from '../contexts/ExecutionContext';
 import { useWorkspaceViewport } from '../hooks/useWorkspaceViewport';
 import { Sidebar } from '../components/Sidebar';
 import { getComposerState } from '../lib/composerState.js';
@@ -52,6 +51,9 @@ const MainContent = styled.div`
   overflow: hidden;
   background: var(--background);
   color: var(--foreground);
+  @media (max-width: 999px) {
+    ${({ $activityOpen }) => $activityOpen && 'display: none;'}
+  }
 `;
 
 const ChatHeader = styled.header`
@@ -179,32 +181,48 @@ const SidebarOverlay = styled.div`
   display: ${({ $open }) => ($open ? 'block' : 'none')};
 `;
 
-const UiJobsClose = styled.button`align-self: flex-end; padding: 8px; cursor: pointer;`;
-
-const ExecutionDrawer = styled.div`
-  position: fixed;
-  bottom: ${({ $lifted }) => ($lifted ? '230px' : '76px')};
-  right: 12px;
-  width: min(300px, calc(100vw - 24px));
-  max-height: 40vh;
-  overflow-y: auto;
-  z-index: 50;
-  border-radius: var(--radius-md);
-  pointer-events: auto;
+const ActivityPanel = styled.aside`
+  flex: 0 0 clamp(320px, 32vw, 500px);
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-
-  &:empty {
-    display: none;
+  background: var(--background);
+  border-inline-start: 1px solid var(--border-subtle);
+  @media (max-width: 999px) {
+    flex: 1;
+    width: 100%;
+    height: var(--activity-viewport, 100dvh);
+    max-height: var(--activity-viewport, 100dvh);
+    border: 0;
   }
+`;
+
+const ActivityHeader = styled.header`
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border-subtle);
+`;
+
+const ActivityBody = styled.div`
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 12px max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 `;
 
 const DashboardPageContent = () => {
   const { isConnected, connectionState, authInfo, socket } = useSocket();
   const { conversations, activeConversationId, createNewConversation } = useConversation();
   const { activeWorkspace } = useWorkspace();
-  const { activeExecution, plans } = useExecution();
   const { isDesktopWide, isDesktopCompact } = useWorkspaceViewport();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -218,6 +236,10 @@ const DashboardPageContent = () => {
   const [showVision, setShowVision] = useState(false);
   const [voiceSignal, setVoiceSignal] = useState(0);
   const [showJobs, setShowJobs] = useState(false);
+  const activityRef = useRef(null);
+  const activityCloseRef = useRef(null);
+  const activityTriggerRef = useRef(null);
+  const hamburgerRef = useRef(null);
   const [showTools, setShowTools] = useState(false);
   const [settingsView, setSettingsView] = useState(null); // null | sectionId
   const [memoryLearningEnabled, setMemoryLearningEnabled] = useState(true);
@@ -353,6 +375,38 @@ const DashboardPageContent = () => {
   };
 
   const isDesktop = isDesktopWide || isDesktopCompact;
+  const openActivity = (event) => {
+    activityTriggerRef.current = event.currentTarget;
+    setSidebarDrawerOpen(false);
+    setShowVoice(false);
+    setShowVision(false);
+    setShowJobs(true);
+  };
+  const closeActivity = () => setShowJobs(false);
+
+  useEffect(() => {
+    if (!showJobs) {
+      const trigger = activityTriggerRef.current;
+      if (trigger) {
+        (isDesktop && trigger.isConnected ? trigger : hamburgerRef.current)?.focus();
+        activityTriggerRef.current = null;
+      }
+      return undefined;
+    }
+    activityCloseRef.current?.focus();
+    const viewport = window.visualViewport;
+    const panel = activityRef.current;
+    const resize = () => panel?.style.setProperty('--activity-viewport', `${viewport.height}px`);
+    if (viewport && !isDesktop) {
+      resize();
+      viewport.addEventListener('resize', resize);
+      return () => {
+        viewport.removeEventListener('resize', resize);
+        panel?.style.removeProperty('--activity-viewport');
+      };
+    }
+    return undefined;
+  }, [showJobs, isDesktop]);
   const activeConversation = (conversations || []).find(c => String(c._id) === String(activeConversationId));
   const headerTitle = activeConversation?.title || 'New conversation';
   const connection = getComposerState({ isConnected, connectionState }).connection;
@@ -369,17 +423,17 @@ const DashboardPageContent = () => {
         onClose={() => setSidebarDrawerOpen(false)}
         onCommandPaletteClick={() => { setShowCommandPalette(true); setSidebarDrawerOpen(false); }}
         onOpenSettings={() => openSettings('account')}
-        onOpenJobs={authInfo?.ready && authInfo?.authType !== 'guest' ? () => { setShowJobs(true); setSidebarDrawerOpen(false); } : null}
+        onOpenJobs={authInfo?.ready ? openActivity : null}
         onOpenTools={() => setShowTools(true)}
         searchFocusToken={searchFocusToken}
       />
 
       <SidebarOverlay $open={sidebarDrawerOpen} onClick={() => setSidebarDrawerOpen(false)} />
 
-      <MainContent className="arc-chat-chrome">
+      <MainContent className="arc-chat-chrome" $activityOpen={showJobs}>
         <ChatHeader>
           <HeaderLeft>
-            <Hamburger type="button" onClick={() => setSidebarDrawerOpen(p => !p)} aria-label="Toggle sidebar" aria-expanded={sidebarDrawerOpen}><Icon name="menu" size={18} /></Hamburger>
+            <Hamburger ref={hamburgerRef} type="button" onClick={() => setSidebarDrawerOpen(p => !p)} aria-label="Toggle sidebar" aria-expanded={sidebarDrawerOpen}><Icon name="menu" size={18} /></Hamburger>
             <HeaderTitle>
               <HeaderName>{headerTitle}</HeaderName>
               <HeaderMeta>{activeWorkspace?.name || 'Default workspace'}</HeaderMeta>
@@ -413,13 +467,23 @@ const DashboardPageContent = () => {
         </ChatArea>
       </MainContent>
 
-      {(showJobs || activeExecution || (plans && plans.length > 0)) && (
-        <ExecutionDrawer $lifted={showVoice}>
-          <ExecutionPanel />
-          <TaskHistory />
-          {showJobs && <UiJobsClose type="button" onClick={() => setShowJobs(false)}>Close Jobs</UiJobsClose>}
-          <JobsPanel key={showJobs ? 'open-jobs' : 'execution-jobs'} initiallyExpanded={showJobs} />
-        </ExecutionDrawer>
+      {showJobs && (
+        <ActivityPanel ref={activityRef} aria-labelledby="activity-title" className="arc-chat-chrome"
+          onKeyDown={(event) => { if (event.key === 'Escape') closeActivity(); }}>
+          <ActivityHeader>
+            <HeaderName id="activity-title" as="h2">Jobs &amp; activity</HeaderName>
+            <PaletteButton ref={activityCloseRef} type="button" onClick={closeActivity}>
+              {isDesktop ? 'Close' : 'Back to chat'}
+            </PaletteButton>
+          </ActivityHeader>
+          <ActivityBody>
+            <ExecutionPanel />
+            <TaskHistory allowSchedule={authInfo?.authType !== 'guest'} />
+            {authInfo?.ready && authInfo?.authType !== 'guest' && (
+              <JobsPanel key={activeWorkspace?._id || 'global'} initiallyExpanded />
+            )}
+          </ActivityBody>
+        </ActivityPanel>
       )}
 
       <CommandPalette
