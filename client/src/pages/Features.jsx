@@ -4,6 +4,7 @@ import React from 'react';
 import ToolCallList from '../components/ToolCallCard';
 import { Link } from 'react-router-dom';
 import styled from 'styled-components';
+import { LINKS } from '../constants/seoLinks';
 import SeoPageLayout, {
   Card,
   CardGrid,
@@ -85,7 +86,7 @@ const Features = () => (
     ctaText="Open the live demo to chat with the assistant, or read the architecture page to see how requests are routed under the hood."
   >
     <Section>
-      <SectionTag>Example · Public GitHub profile</SectionTag>
+      <SectionTag>Example · ARC-AI on GitHub</SectionTag>
       <SectionHeading>See where an answer came from</SectionHeading>
       <SectionText>Expand a tool result to see what ARC checked and open the source it used.</SectionText>
       <ToolCallList calls={[{
@@ -94,9 +95,9 @@ const Features = () => (
         output: {
           source: 'GitHub',
           status: 'completed',
-          title: 'Public profile example',
-          summary: 'ARC can reference the public GitHub profile in its reply.',
-          url: 'https://github.com/octocat',
+          title: 'ARC-AI source repository',
+          summary: 'Explore the ARC-AI source code and documentation on GitHub.',
+          url: LINKS.repo,
         },
       }]} />
     </Section>

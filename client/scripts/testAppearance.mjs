@@ -87,6 +87,13 @@ try {
       assert.match(markup, /href="\/register"/);
       assert.doesNotMatch(markup, /localhost:5173/);
       assert.match(markup, /aria-current="page"/);
+      const repoUrl = 'https://github.com/Aashutosh31/arc-ai-project';
+      const sourceCta = markup.match(/<a [^>]*href="([^"]+)"[^>]*>View source on GitHub<\/a>/);
+      assert.equal(sourceCta?.[1], repoUrl, `${path} source CTA`);
+      if (path === '/features') {
+        const toolSource = markup.match(/<a [^>]*href="([^"]+)"[^>]*>Open source /);
+        assert.equal(toolSource?.[1], repoUrl, 'Features tool result source');
+      }
     }
     const online = { isConnected: true, connectionState: 'online' };
     assert.match(route('/dashboard', withProviders(online, h(ui.Dashboard))), /aria-label="Message input"/);
