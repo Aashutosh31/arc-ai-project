@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Icon from '../components/ui/Icon';
 import styled from 'styled-components';
 import { useSocket } from '../hooks/useSocket';
@@ -219,6 +220,17 @@ const ActivityBody = styled.div`
   padding: 12px max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 `;
 
+const ActivitySignIn = styled.p`
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--foreground-muted);
+
+  a { color: var(--link, var(--primary-hex)); text-decoration: underline; }
+`;
+
 const DashboardPageContent = () => {
   const { isConnected, connectionState, authInfo, socket } = useSocket();
   const { conversations, activeConversationId, createNewConversation } = useConversation();
@@ -375,6 +387,7 @@ const DashboardPageContent = () => {
   };
 
   const isDesktop = isDesktopWide || isDesktopCompact;
+  const canManageJobs = Boolean(authInfo?.ready && authInfo.authType !== 'guest');
   const openActivity = (event) => {
     activityTriggerRef.current = event.currentTarget;
     setSidebarDrawerOpen(false);
@@ -478,9 +491,12 @@ const DashboardPageContent = () => {
           </ActivityHeader>
           <ActivityBody>
             <ExecutionPanel />
-            <TaskHistory allowSchedule={authInfo?.authType !== 'guest'} />
-            {authInfo?.ready && authInfo?.authType !== 'guest' && (
+            <TaskHistory allowSchedule={canManageJobs} />
+            {canManageJobs && (
               <JobsPanel key={activeWorkspace?._id || 'global'} initiallyExpanded />
+            )}
+            {authInfo?.authType === 'guest' && (
+              <ActivitySignIn><Link to="/login">Sign in</Link> to schedule and manage jobs</ActivitySignIn>
             )}
           </ActivityBody>
         </ActivityPanel>

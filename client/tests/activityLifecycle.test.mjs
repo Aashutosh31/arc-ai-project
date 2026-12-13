@@ -65,21 +65,23 @@ async function mount(path, name, imports) {
 const dispatchTarget = { addEventListener() {}, removeEventListener() {} };
 const titleOf = (node) => text(node);
 const sidebar = () => {};
+const signInLink = () => {};
 const components = Object.fromEntries([
   'Icon', 'ChatInterface', 'ExecutionPanel', 'TaskHistory', 'JobsPanel', 'TestUserAccessModal',
   'WhatsAppModal', 'WhatsAppConnectModal', 'WorkspaceMemoryModal', 'CommandPalette',
   'VoiceDock', 'MediaPlayer', 'VisionCard', 'ToolsPanel', 'SettingsModal', 'AccountMenu',
 ].map((name) => [name, () => {}]));
 
-for (const width of [320, 360, 390, Math.floor(1440 / 1.1)]) {
+for (const [width, authType] of [[320, 'guest'], [320, 'web'], [360, 'web'], [390, 'web'], [Math.floor(1440 / 1.1), 'web']]) {
   const desktop = width >= 1000;
+  const signedIn = authType !== 'guest';
   let focus = '';
   const viewport = { ...dispatchTarget, height: 360 };
   const dashboard = await mount('pages/DashboardPage.jsx', 'DashboardPageContent', {
-    ...components, Sidebar: sidebar, API_URL: '', window: { ...dispatchTarget, visualViewport: viewport },
+    ...components, Sidebar: sidebar, Link: signInLink, API_URL: '', window: { ...dispatchTarget, visualViewport: viewport },
     fetch: async () => ({ ok: false }),
     getComposerState: () => ({ connection: 'Online' }),
-    useSocket: () => ({ authInfo: { ready: true, authType: 'web' } }),
+    useSocket: () => ({ authInfo: { ready: true, authType } }),
     useConversation: () => ({ conversations: [] }),
     useWorkspace: () => ({}),
     useWorkspaceViewport: () => ({ isDesktopWide: false, isDesktopCompact: desktop }),
@@ -107,7 +109,15 @@ for (const width of [320, 360, 390, Math.floor(1440 / 1.1)]) {
   assert.match(chat().tag.parts.join(''), /@media \(max-width: 999px\)/);
   assert.match(panel.tag.parts.join(''), /flex: 0 0 clamp\(/);
   assert.doesNotMatch(panel.tag.parts.join(''), /position: fixed/);
-  assert.equal(!!visit(panel, (node) => node.tag === components.JobsPanel), true);
+  assert.equal(!!visit(panel, (node) => node.tag === components.JobsPanel), signedIn);
+  assert.equal(visit(panel, (node) => node.tag === components.TaskHistory).props.allowSchedule, signedIn);
+  if (signedIn) {
+    assert.doesNotMatch(text(panel), /Sign in to schedule and manage jobs/);
+  } else {
+    assert.match(text(panel), /Sign in to schedule and manage jobs/);
+    assert.equal(visit(panel, (node) => node.tag === signInLink).props.to, '/login');
+    assert.match(read('App.jsx'), /path="\/login"/);
+  }
   assert.equal(keyboardHeight, desktop ? undefined : '360px');
   close.props.onClick();
   tree = dashboard.render();
@@ -128,6 +138,19 @@ const history = tasks.render({ allowSchedule: true });
 assert.match(titleOf(history), /failed · no steps.*No resumable checkpoint/);
 assert.equal(button(history, 'Resume'), undefined);
 assert.equal(button(history, 'Schedule'), undefined);
+
+const eligibleTasks = await mount('components/TaskHistory.jsx', 'TaskHistory', {
+  useExecution: () => ({
+    plans: [
+      { executionId: 'completed', status: 'COMPLETED', stepCount: 1, schedulable: true },
+      { executionId: 'checkpoint', status: 'FAILED', stepCount: 1, resumable: true },
+    ],
+  }),
+});
+const guestHistory = eligibleTasks.render({ allowSchedule: false });
+assert.equal(button(guestHistory, 'Schedule'), undefined);
+assert.ok(button(guestHistory, 'Resume'), 'guest activity still exposes an eligible checkpoint');
+assert.ok(button(eligibleTasks.render({ allowSchedule: true }), 'Schedule'));
 
 let saved = { jobId: 'fixture', title: 'Fixture job', status: 'ACTIVE' };
 let requests = 0;

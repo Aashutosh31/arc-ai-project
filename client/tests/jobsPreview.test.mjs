@@ -20,7 +20,7 @@ assert.ok(!requests.some(r=>r.url.endsWith('/api/jobs/')),'preview must not crea
 const dashboard = read('../src/pages/DashboardPage.jsx');
 assert.match(dashboard,/\{showJobs && \(\s*<ActivityPanel/);
 assert.match(dashboard,/<JobsPanel .* initiallyExpanded/);
-assert.match(dashboard,/authInfo\?\.authType !== 'guest'/);
+assert.match(dashboard,/\{canManageJobs && \(\s*<JobsPanel/);
 assert.equal((read('../src/components/Sidebar.jsx').match(/aria-label="Open Jobs"/g)||[]).length,2);
 for (const file of ['../src/components/JobsPanel.jsx','../src/pages/DashboardPage.jsx','../src/components/Sidebar.jsx']) await transform(read(file),{loader:'jsx'});
 console.log('PASS actual JobsPanel preview handler -> existing draft API; no live job creation; expanded and collapsed Jobs navigation wiring');
