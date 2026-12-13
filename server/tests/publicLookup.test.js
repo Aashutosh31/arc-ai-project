@@ -25,7 +25,7 @@ test('actual public release lookup: sourced success, no result, timeout, rate li
       const evidence=TurnDelivery.searchEvidence(output);
       const calls=[{toolName:'webSearch',status:output.success?'success':'failed',output:evidence}];
       let savedStatus;
-      const delivery=new TurnDelivery({Message:{findByIdAndUpdate:async(_,update)=>{savedStatus=update.$set['metadata.turnStatus'];return {}; }},publish:()=>{}});
+      const delivery=new TurnDelivery({Message:{findOneAndUpdate:async(_,update)=>{savedStatus=update.$set['metadata.turnStatus'];return {}; }},publish:()=>{}});
       delivery.bind(Promise.resolve({_id:'synthetic'}));delivery.complete(calls);await delivery.settle();
       assert.equal(savedStatus,output.success?'completed':'failed');
       if(mode==='success'){

@@ -43,6 +43,8 @@ const hasResult = (output) => {
 const RESULT_STATUS = new Map([
   ['rate_limit', ['Rate limited', 'var(--tool-warning)']],
   ['rate_limited', ['Rate limited', 'var(--tool-warning)']],
+  ['cached', ['Cached results', 'var(--tool-warning)']],
+  ['location_required', ['City required', 'var(--foreground-muted)']],
   ['timeout', ['Timed out', 'var(--tool-warning)']],
   ['no_results', ['No results', 'var(--foreground-muted)']],
   ['cancelled', ['Cancelled', 'var(--foreground-muted)']],

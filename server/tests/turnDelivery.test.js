@@ -11,8 +11,8 @@ for (const mode of ['success', 'timeout', 'failure']) {
     const trace = []; const records = new Map(); let n = 0;
     const Message = {
       async create(data) { const doc = { _id: String(++n), ...data }; records.set(doc._id, doc); return doc; },
-      async findByIdAndUpdate(id, update) {
-        const doc = records.get(id);
+      async findOneAndUpdate(filter, update) {
+        const doc = records.get(filter._id);
         doc.metadata.turnStatus = update.$set['metadata.turnStatus'];
         return doc;
       },
@@ -53,14 +53,14 @@ for (const mode of ['success', 'timeout', 'failure']) {
 }
 test('outer generation failure cannot mark the saved prompt completed', async () => {
   let status;
-  const delivery = new TurnDelivery({Message:{findByIdAndUpdate:async (id, update) => {status=update.$set['metadata.turnStatus'];return {_id:id};}},publish:()=>{}});
+  const delivery = new TurnDelivery({Message:{findOneAndUpdate:async ({ _id: id }, update) => {status=update.$set['metadata.turnStatus'];return {_id:id};}},publish:()=>{}});
   delivery.bind(Promise.resolve({_id:'user'})); await delivery.settle();
   assert.equal(status,'failed');
 });
 
 test('explicit Stop persists cancelled, never a generic failure', async () => {
   let status;
-  const delivery = new TurnDelivery({Message:{findByIdAndUpdate:async (id, update) => {status=update.$set['metadata.turnStatus'];return {_id:id};}},publish:()=>{}});
+  const delivery = new TurnDelivery({Message:{findOneAndUpdate:async ({ _id: id }, update) => {status=update.$set['metadata.turnStatus'];return {_id:id};}},publish:()=>{}});
   delivery.bind(Promise.resolve({_id:'user'}));
   // The abort path first marks failure, then the intentional stop wins.
   delivery.status = 'failed';
@@ -70,7 +70,7 @@ test('explicit Stop persists cancelled, never a generic failure', async () => {
 });
 
 test('late completion cannot override an explicit Stop', () => {
-  const delivery = new TurnDelivery({ Message: { findByIdAndUpdate: async () => ({}) }, publish: () => {} });
+  const delivery = new TurnDelivery({ Message: { findOneAndUpdate: async () => ({}) }, publish: () => {} });
   delivery.stop();
   // A late provider round must never rewrite the outcome after abort.
   delivery.complete([{ status: 'success' }]);
@@ -78,10 +78,10 @@ test('late completion cannot override an explicit Stop', () => {
 });
 test('actual AIService wires detached pending write, final persistence and failure settlement', () => {
   const source = fs.readFileSync(path.join(__dirname,'../services/AIService.js'),'utf8');
-  assert.match(source,/turnStatus: 'pending'/);
+  assert.match(source,/metadata: TurnDelivery.pendingMetadata\(\)/);
   assert.match(source,/turnDelivery.bind\(userWrite\)/);
   assert.match(source,/turnDelivery.complete\(storedToolCalls\)/);
-  assert.match(source,/finally \{\s*try \{ await turnDelivery.settle\(\)/);
+  assert.match(source,/finally \{\s*await settleTurn\(\)/);
   assert.match(source,/state: 'failed'/);
 });
 
@@ -104,4 +104,58 @@ test('actual webSearch tool succeeds or reports timeout/failure with mocked fetc
       else assert.ok(evidence.error);
     }
   } finally { global.fetch = originalFetch; }
+});
+
+test('reconnecting and duplicate settlement cannot publish a second terminal outcome', async () => {
+  const user = { _id: 'turn', role: 'user', metadata: { turnStatus: 'pending' } };
+  const publications = [];
+  const db = {
+    async findOneAndUpdate(filter, update) {
+      assert.equal(filter['metadata.turnStatus'], 'pending');
+      if (filter._id !== user._id || user.metadata.turnStatus !== 'pending') return null;
+      user.metadata.turnStatus = update.$set['metadata.turnStatus'];
+      return user;
+    }
+  };
+  const makeDelivery = () => {
+    const delivery = new TurnDelivery({ Message: db, publish: doc => publications.push(doc.metadata.turnStatus) });
+    delivery.bind(Promise.resolve(user));
+    return delivery;
+  };
+  const original = makeDelivery();
+  await Promise.all([original.settle(), original.settle()]);
+  const reconnected = makeDelivery();
+  reconnected.complete();
+  await reconnected.settle();
+  assert.deepEqual(publications, ['failed']);
+  assert.equal(user.metadata.turnStatus, 'failed');
+});
+
+test('a superseded response emits no late terminal chunk', async () => {
+  const events = [];
+  async function* provider() {
+    yield { text: 'first' };
+    throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+  }
+  let current = true;
+  const socket = { emit(event, payload) { events.push(payload); current = false; } };
+  await assert.rejects(new StreamingRuntime().consume(provider(), socket, null, null, { shouldEmit: () => current }),
+    { name: 'TimeoutError' });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].isFinal, false);
+});
+
+test('non-cooperative provider promises and streams stop waiting at the deadline', async () => {
+  const { waitForSignal, boundedStream } = require('../lib/waitForSignal');
+  const never = () => new Promise(() => {});
+  const request = new AbortController();
+  const pending = waitForSignal(never, request.signal);
+  request.abort(new DOMException('fixture deadline', 'TimeoutError'));
+  await assert.rejects(pending, { name: 'TimeoutError' });
+
+  const stream = new AbortController();
+  const source = { [Symbol.asyncIterator]: () => ({ next: never, return: async () => ({ done: true }) }) };
+  const reading = boundedStream(source, stream.signal).next();
+  stream.abort(new DOMException('fixture stream deadline', 'TimeoutError'));
+  await assert.rejects(reading, { name: 'TimeoutError' });
 });

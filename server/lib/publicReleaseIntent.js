@@ -11,7 +11,7 @@ const GITHUB_WORD_RE = /\b(github|repo|repository)\b/i;
 
 // A repo token: owner/repo. Surrounding URL prefixes are tolerated, but the
 // adapter receives only the two validated segments.
-const REPO_RE = /(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([a-zA-Z0-9][a-zA-Z0-9-]{0,38})\/([a-zA-Z0-9_.-]{1,100})(?=\s|$|[),.;:!?'"])/g;
+const REPO_RE = /(?:^|[\s(<\["'])(?:https?:\/\/(?:www\.)?github\.com\/|(?:www\.)?github\.com\/)?([a-zA-Z0-9][a-zA-Z0-9-]{0,38})\/([a-zA-Z0-9_.-]{1,100})(?=\s|$|[)\],.;:!?'"])/gi;
 
 const OWNER_STOPWORDS = new Set([
   'i', 'you', 'we', 'they', 'he', 'she', 'it', 'and', 'or', 'to', 'in', 'on',

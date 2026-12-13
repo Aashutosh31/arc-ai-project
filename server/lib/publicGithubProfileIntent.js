@@ -1,16 +1,37 @@
 const SAFE_OWNER = /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/;
+const NON_PROFILE_PATHS = new Set([
+  'about', 'apps', 'collections', 'enterprise', 'explore', 'features', 'issues', 'login',
+  'marketplace', 'notifications', 'orgs', 'pricing', 'pulls', 'search', 'settings', 'signup',
+  'sponsors', 'topics', 'trending', 'users'
+]);
+const requestsWikipedia = text => /\b(?:use|via|on|from|with|search)\s+(?:only\s+)?wikipedia\b/i.test(text);
+
 function detectPublicGithubProfileIntent(text) {
-  const value=String(text||'').trim();
-  if(!/\bgithub\b/i.test(value)||!(/\b(profile|user|account)\b/i.test(value)))return null;
-  let owner=null;
-  const url=value.match(/(?:https?:\/\/)?(?:www\.)?github\.com\/([a-zA-Z0-9][a-zA-Z0-9-]{0,38})(?![a-zA-Z0-9-])/i);
-  const handle=value.match(/@([a-zA-Z0-9][a-zA-Z0-9-]{0,38})\b/);
-  const named=value.match(/\b(?:profile|user|account)\s+(?:of|for|by)\s+([a-zA-Z0-9][a-zA-Z0-9-]{0,38})\b/i);
-  owner=(url&&url[1])||(handle&&handle[1])||(named&&named[1])||null;
-  if (owner && ['the','a','an','my','me','user','profile'].includes(owner.toLowerCase())) owner=null;
-  return {resource:'profile',owner:owner&&SAFE_OWNER.test(owner)?owner:null,provider:'github-public'};
+  const value = String(text || '').trim();
+  if (requestsWikipedia(value)) return null;
+  // A profile URL has exactly one path segment. Never treat a repo URL or a
+  // GitHub-looking substring of a different host as a profile.
+  const urls = value.match(/(?:^|[\s(<\[])((?:https?:\/\/)?(?:www\.)?github\.com\/[^\s)>\]"']+)/gi) || [];
+  for (const token of urls) {
+    const candidate = token.trim().replace(/^[<([\s]+|[.,;!?]+$/g, '');
+    let url;
+    try { url = new URL(/^https?:/i.test(candidate) ? candidate : `https://${candidate}`); }
+    catch { continue; }
+    const match = url.pathname.match(/^\/([^/]+)\/?$/);
+    if (!url.username && !url.password && !url.port &&
+      ['github.com', 'www.github.com'].includes(url.hostname) && SAFE_OWNER.test(match?.[1] || '') &&
+      !NON_PROFILE_PATHS.has(match[1].toLowerCase())) {
+      return { resource: 'profile', owner: match[1], provider: 'github-public' };
+    }
+  }
+  if (urls.length) return null;
+  if (!/\bgithub\b/i.test(value) || !/\b(profile|user|account)\b/i.test(value)) return null;
+  const handle = value.match(/@([a-zA-Z0-9][a-zA-Z0-9-]{0,38})(?![a-zA-Z0-9-])/);
+  const named = value.match(/\b(?:profile|user|account)\s+(?:of|for|by)\s+([a-zA-Z0-9][a-zA-Z0-9-]{0,38})\b(?![/.])/i);
+  const owner = handle?.[1] || named?.[1] || null;
+  return { resource: 'profile', owner: owner && !['the', 'a', 'an', 'my', 'me', 'user', 'profile'].includes(owner.toLowerCase()) ? owner : null, provider: 'github-public' };
 }
-const requestsExistingProfileResult = (text) => /\b(?:existing|previous|prior|last)\s+(?:lookup|result|profile)\b/i.test(text);
+const requestsExistingProfileResult = (text) => /\b(?:existing|previous|prior|last|saved)\s+(?:lookup|result|profile)\b|\b(?:reuse|use)\s+(?:only\s+)?(?:that|the same)\s+(?:result|profile)\b|\b(?:do not|don’t|don't)\s+(?:search|look up|fetch)\s+again\b/i.test(text);
 
 const isExistingProfileBioQuestion = (text) =>
   !/\bwikipedia\b/i.test(text) && /\bbio(?:graphy)?\b/i.test(text) &&
@@ -35,8 +56,9 @@ function profileReply(evidence, { bioOnly = false } = {}) {
   }
   const reason = status === 'rate_limit' ? 'GitHub rate-limited the lookup. ' : '';
   if (bioOnly) return `${reason}I couldn’t verify the bio from the existing result.`;
+  if (!owner) return 'I couldn’t verify a GitHub profile from the existing result.';
   const candidate = `https://github.com/${encodeURIComponent(owner)}`;
   return `${reason}I couldn’t verify the profile for **${owner}**. This URL was formed from the supplied username and is unverified: ${candidate}`;
 }
 
-module.exports = { detectPublicGithubProfileIntent, isExistingProfileBioQuestion, requestsExistingProfileResult, profileReply, SAFE_OWNER };
+module.exports = { detectPublicGithubProfileIntent, isExistingProfileBioQuestion, requestsExistingProfileResult, profileReply, plainMarkdown, requestsWikipedia, SAFE_OWNER };

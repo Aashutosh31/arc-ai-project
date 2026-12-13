@@ -29,8 +29,8 @@ class WorkspaceLogger {
   }
 
   // Execution events
-  executionCreated(userId, executionId, workspaceId, title) {
-    console.info(`[${this.name}:EXECUTION_CREATED] userId=${userId} executionId=${executionId} workspace=${workspaceId} title=${title}`);
+  executionCreated(userId, executionId, workspaceId) {
+    console.info(`[${this.name}:EXECUTION_CREATED] userId=${userId} executionId=${executionId} workspace=${workspaceId}`);
   }
 
   executionStarted(userId, executionId, workspaceId, stepCount) {

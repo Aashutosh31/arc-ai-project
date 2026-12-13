@@ -35,7 +35,7 @@ class TaskPlanner {
     }));
     const exec = new Execution({ userId, workspaceId: workspaceId || null, title: title || (prompt ? String(prompt).slice(0, 80) : 'Plan'), prompt, steps: prepared });
     await exec.save();
-    this.wsLog.executionCreated(userId, exec._id.toString(), workspaceId, exec.title);
+    this.wsLog.executionCreated(userId, exec._id.toString(), workspaceId);
     return exec;
   }
 

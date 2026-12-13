@@ -1,5 +1,6 @@
 const github = require('../lib/publicGithubRelease');
-const { SAFE_OWNER } = require('../lib/publicGithubProfileIntent');
+const { SAFE_OWNER, detectPublicGithubProfileIntent } = require('../lib/publicGithubProfileIntent');
+const { readJson } = require('../lib/boundedProviderResponse');
 const result = (provider, status, extra = {}) => ({ success: status === 'completed' || status === 'no_results',
   provider, status, ...extra });
 module.exports = {
@@ -16,7 +17,8 @@ module.exports = {
     const query = typeof args?.query === 'string' ? args.query.trim().slice(0, 1000) : '';
     // Also route legacy query-only calls when the question contains an explicit repository.
     const selection = query.match(/(?:https:\/\/github\.com\/|\b)([a-zA-Z0-9][a-zA-Z0-9-]{0,38})\/([a-zA-Z0-9_.-]{1,100})(?=\/|\s|$)/);
-    const profileIntent = args?.resource === 'profile' || /\b(profile|user|account)\b/i.test(query);
+    const profileOwner = detectPublicGithubProfileIntent(query)?.owner;
+    const profileIntent = profileOwner || args?.resource === 'profile' || /\b(profile|user|account)\b/i.test(query);
     const inferredRepo = selection ? { owner: selection[1], repo: selection[2] } : null;
     const releaseQuestion = args?.resource === 'release' || /\b(release|version|tag|latest)\b/i.test(query);
     const provider = args?.provider || ((args?.owner || args?.repo || profileIntent || releaseQuestion) ? 'github-public' : 'wikipedia');
@@ -26,9 +28,9 @@ module.exports = {
       if (args.provider && !['github-public', 'wikipedia'].includes(args.provider))
         return result(provider, 'invalid_provider', { error: 'Unsupported lookup provider.' });
       if (provider === 'github-public') {
-        const owner = typeof args.owner === 'string' ? args.owner.trim() : (inferredRepo?.owner || '');
-        const repo = typeof args.repo === 'string' ? args.repo.trim() : (args.repo == null ? (inferredRepo?.repo || '') : null);
-        const profileLookup = args.resource === 'profile' || (profileIntent && !releaseQuestion);
+        const owner = typeof args.owner === 'string' ? args.owner.trim() : (profileOwner || inferredRepo?.owner || '');
+        const repo = typeof args.repo === 'string' ? args.repo.trim() : (args.repo == null ? (!profileOwner && inferredRepo?.repo || '') : null);
+        const profileLookup = args.resource === 'profile' || (args.resource !== 'release' && (profileOwner || (profileIntent && !releaseQuestion)));
         if (!owner) return result(provider, profileLookup ? 'username_required' : 'repository_required', { error: profileLookup ? 'Specify the GitHub username to look up.' : 'Specify the public GitHub owner/repository.' });
         if (profileLookup) {
           if (repo) return result(provider, 'invalid_profile_arguments', { error: 'A GitHub profile lookup takes an owner only; omit the repository.' });
@@ -50,7 +52,7 @@ module.exports = {
         redirect: 'error', headers: { 'User-Agent': 'ARC-Bot/1.0 (Wikipedia lookup)' },
         signal: context.signal ? AbortSignal.any([context.signal, timeout]) : timeout });
       if (!response.ok) throw Object.assign(new Error('provider error'), { code: response.status === 429 ? 'rate_limit' : 'provider_error', status: response.status });
-      const data = await response.json();
+      const data = await readJson(response);
       if (!Array.isArray(data?.query?.search)) throw Object.assign(new Error('invalid response'), { code: 'provider_error' });
       if (!data.query.search.length) return result(provider, 'no_results', { source: 'Wikipedia', summary: 'No matching Wikipedia article was found. General web search is not configured.' });
       const first = data.query.search[0];

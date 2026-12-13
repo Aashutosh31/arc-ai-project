@@ -474,10 +474,7 @@ export const useSocket = () => {
       // errors for an intentionally stopped request stay silent.
       setAgentStatus(null);
       resetAudio();
-      finishBotStream();
-      if (!isInterruptedRef.current) {
-        addMessage({ sender: 'ai', text: `[Error]: ${errorMsg}` });
-      }
+      finishBotStream({ errorText: isInterruptedRef.current ? null : `[Error]: ${errorMsg}` });
     });
 
     return () => {

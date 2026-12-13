@@ -112,8 +112,12 @@ const resetStore = () => {
 // which is why every live-path query must carry the owner predicate.
 const matches = (doc, filter = {}) =>
   Object.entries(filter).every(([key, value]) => {
-    if (value === null || value === undefined) return doc[key] === value;
-    return String(doc[key]) === String(value);
+    const actual = key.split('.').reduce((obj, segment) => obj?.[segment], doc);
+    if (value && Object.hasOwn(value, '$exists')) return (actual !== undefined) === value.$exists;
+    if (value && Object.hasOwn(value, '$lte')) return actual <= value.$lte;
+    if (value && Object.hasOwn(value, '$in')) return value.$in.some(item => String(actual) === String(item));
+    if (value === null || value === undefined) return actual === value;
+    return String(actual) === String(value);
   });
 
 const oneQuery = (doc) => {
@@ -145,6 +149,7 @@ const manyQuery = (docs) => {
     _docs: docs,
     select: () => q,
     sort: () => q,
+    skip: (n) => { q._docs = q._docs.slice(n); return q; },
     limit: (n) => {
       q._docs = q._docs.slice(0, n);
       return q;
@@ -230,6 +235,25 @@ const installModelStubs = () => {
   patch(Message, 'findByIdAndUpdate', async (id, update) => {
     const doc = store.messages.find((m) => String(m._id) === String(id));
     return doc ? applyUpdate(doc, update) : null;
+  });
+  patch(Message, 'findOneAndUpdate', async (filter, update, options) => {
+    if (filter.role === 'ai') {
+      const found = store.messages.find(doc => matches(doc, filter));
+      if (found) return Object.assign(found, update.$set);
+      if (!options?.upsert) return null;
+      if (store.messages.some(doc => String(doc._id) === String(filter._id))) {
+        throw Object.assign(new Error('duplicate fixture reply'), { code: 11000 });
+      }
+      const created = { _id: filter._id, role: 'ai', conversationId: String(filter.conversationId),
+        workspaceId: filter.workspaceId, ...update.$set };
+      store.messages.push(created);
+      return created;
+    }
+    const { 'metadata.turnStatus': status, ...fields } = filter;
+    const doc = store.messages.find((m) => matches(m, fields) && m.metadata?.turnStatus === status);
+    if (!doc) return null;
+    doc.metadata.turnStatus = update.$set['metadata.turnStatus'];
+    return doc;
   });
   patch(Message, 'countDocuments', async (filter) =>
     store.messages.filter((d) => matches(d, filter)).length,
@@ -630,6 +654,64 @@ const restGet = async (actorId, conversationId, workspaceId) => {
       assert.strictEqual(access.isValidConversationId(''), false);
       assert.strictEqual(access.isValidConversationId(null), false);
       assert.strictEqual(mongoose.Types.ObjectId.isValid(CONVO_A), true, 'fixture ids are real ObjectIds');
+    });
+
+    await check('14. reopening repairs a crash between reply and prompt writes without duplicating a response', async () => {
+      resetStore();
+      const TurnDelivery = require('../lib/turnDelivery');
+      const metadata = TurnDelivery.pendingMetadata();
+      const user = await Message.create({ conversationId: CONVO_A, workspaceId: WORKSPACE_A,
+        role: 'user', content: 'Check fixture release', metadata });
+      const first = new TurnDelivery({ Message, publish() {} });
+      first.bind(Promise.resolve(user));
+      try {
+        first.complete();
+        await first.writeReply({ content: 'Verified fixture release',
+          toolCalls: [{ toolName: 'webSearch', status: 'success', output: { version: 'v2' } }],
+          metadata: { streaming: false, state: 'final' } });
+      } finally {
+        // Drop the request without settling the prompt, as a stopped process would.
+        clearInterval(first.heartbeat);
+      }
+      assert.equal(user.metadata.turnStatus, 'pending');
+
+      async function reopen(id = USER_A, workspaceId = WORKSPACE_A) {
+        const res = fakeRes();
+        await conversationController.getMessages({ actor: { type: 'user', id }, params: { conversationId: CONVO_A },
+          query: { workspaceId }, body: {} }, res);
+        return res;
+      }
+      assert.equal((await reopen(USER_B)).statusCode, 404);
+      assert.equal((await reopen(USER_A, 'cccccccccccccccccccccccc')).statusCode, 404);
+      assert.equal(user.metadata.turnStatus, 'pending', 'unowned requests must not settle the turn');
+      const reopened = await Promise.all([reopen(), reopen()]);
+      for (const res of reopened) {
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.body.messages.find(message => message._id === user._id).metadata.turnStatus, 'completed');
+        const replies = res.body.messages.filter(message => String(message._id) === String(metadata.turnReplyId));
+        assert.equal(replies.length, 1);
+        assert.equal(replies[0].toolCalls[0].output.version, 'v2');
+      }
+
+      const pending = await Message.create({ conversationId: CONVO_A, workspaceId: WORKSPACE_A, role: 'user',
+        content: 'Interrupted prompt', metadata: TurnDelivery.pendingMetadata() });
+      await reopen();
+      assert.equal(pending.metadata.turnStatus, 'pending', 'reopening an active turn must not end it');
+      pending.metadata.turnLeaseUntil = new Date(0);
+      const abandoned = await Promise.all([reopen(), reopen()]);
+      for (const res of abandoned) {
+        assert.equal(res.statusCode, 200);
+        const replies = res.body.messages.filter(message => String(message._id) === String(pending.metadata.turnReplyId));
+        assert.equal(replies.length, 1);
+        assert.match(replies[0].content, /interrupted.*try again/i);
+      }
+      assert.equal(pending.metadata.turnStatus, 'failed');
+      const late = new TurnDelivery({ Message, publish() {} });
+      late.bind(Promise.resolve(pending));
+      late.complete();
+      const reply = await late.writeReply({ content: 'Late response' });
+      await late.settle();
+      assert.equal(reply.metadata.turnOutcome, 'failed', 'a late writer cannot replace the recovered reply');
     });
   } finally {
     restoreStubs();

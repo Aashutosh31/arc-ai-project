@@ -33,6 +33,7 @@ export const ChatProvider = ({ children }) => {
       setMessages([]);
       setIsProcessingState(false);
       setIsStreaming(false);
+      setAgentStatus(null);
     }
   }, []);
   const [isProcessing, setIsProcessingState] = useState(false);
@@ -161,7 +162,7 @@ export const ChatProvider = ({ children }) => {
     });
   }, []);
 
-  const finishBotStream = useCallback(() => {
+  const finishBotStream = useCallback(({ errorText } = {}) => {
     if (!scopeRef.current.acceptsStream()) return;
     // Final normalization pass: use shared sanitizer (exported below)
     const normalizeFinalText = (text) => sanitizeForDisplay(text);
@@ -169,15 +170,23 @@ export const ChatProvider = ({ children }) => {
     setMessages((prev) => {
       const updated = [...prev];
       const lastMsg = updated[updated.length - 1];
+      if (errorText) {
+        if (lastMsg?.sender === 'ai' && lastMsg.id == null && !lastMsg.isInterrupted) {
+          updated[updated.length - 1] = { ...lastMsg, text: normalizeFinalText(errorText), isStreaming: false };
+        } else {
+          updated.push({ sender: 'ai', text: normalizeFinalText(errorText), isStreaming: false });
+        }
+        return updated;
+      }
       if (lastMsg && lastMsg.sender === 'ai') {
-        lastMsg.text = normalizeFinalText(lastMsg.text || '');
-        lastMsg.isStreaming = false;
+        updated[updated.length - 1] = { ...lastMsg, text: normalizeFinalText(lastMsg.text || ''), isStreaming: false };
       }
       return updated;
     });
     setIsProcessing(false);
     setIsStreaming(false);
     setIsInterrupted(false);
+    setAgentStatus(null);
   }, []);
 
   const markBotInterrupted = useCallback(() => {

@@ -117,7 +117,7 @@ class TaskExecutor {
         try {
             result = await this._executeToolCore(toolName, args, userId, socket, executionOptions, envelope);
         } catch (error) {
-            console.error(`[TaskExecutor] Critical failure in tool ${toolName}:`, error);
+            console.error("[TaskExecutor] Critical tool failure", { toolName });
             result = { success: false, error: error.message };
         }
         const finalized = envelope.finalize(result, { signalAborted: Boolean(executionOptions?.signal?.aborted) });
@@ -269,10 +269,8 @@ class TaskExecutor {
             if (!result?.success && !isMcp) {
                 console.warn('[TaskExecutor] Tool returned failure payload:', {
                     toolName,
-                    error: result?.error || result?.message || null,
-                    diagnostic: result?.diagnostic || null,
                     cancelled: Boolean(result?.cancelled),
-                    payloadPreview: JSON.stringify(result).slice(0, 500)
+                    retryable: Boolean(result?.retryable)
                 });
             } else if (!result?.success && isMcp) {
                 console.warn('[TaskExecutor] MCP tool returned failure payload:', {
@@ -285,7 +283,7 @@ class TaskExecutor {
             return result;
             
         } catch (error) {
-            console.error(`[TaskExecutor] Critical failure in tool ${toolName}:`, error);
+            console.error("[TaskExecutor] Critical tool failure", { toolName });
             return { success: false, error: error.message };
         }
     }

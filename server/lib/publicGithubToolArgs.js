@@ -8,7 +8,7 @@ function correctPublicGithubToolArgs(args, userText) {
   const profile=detectPublicGithubProfileIntent(userText);
   const release=detectPublicReleaseIntent(userText);
   const owner=typeof args.owner==='string'&&OWNER.test(args.owner)?args.owner:(profile?.owner||release?.owner||null);
-  const resource=args.resource==='profile'||(profile&&!release)?'profile':args.resource==='release'||release?'release':null;
+  const resource = ['profile', 'release'].includes(args.resource) ? args.resource : release ? 'release' : profile ? 'profile' : null;
   if(resource==='profile'&&owner&&(!args.repo||args.repo===null))
     return {ok:true,corrected:args.resource!=='profile'||args.repo===null,args:{query:String(args.query||userText||'').slice(0,1000),provider:'github-public',resource:'profile',owner}};
   const repo=typeof args.repo==='string'&&REPO.test(args.repo)?args.repo:(release?.repo||null);

@@ -159,7 +159,7 @@ class ToolRecoveryManager {
     console.log('[ToolRecoveryManager] decision', {
       toolName,
       retryCount,
-      classification,
+      category: classification.type,
       hasError: Boolean(error),
       hasResult: Boolean(result),
       cancelled: Boolean(signal?.aborted)
@@ -176,7 +176,7 @@ class ToolRecoveryManager {
     if (classification.type === 'blocked') {
       console.log('[ToolRecoveryManager] blocked without recovery', {
         toolName,
-        reason: classification.reason
+        category: classification.type
       });
       return {
         ...update,
@@ -273,7 +273,6 @@ class ToolRecoveryManager {
           console.log('[ToolRecoveryManager] fallback success', {
             toolName,
             strategy: 'fallback:webSearch',
-            query: searchQuery
           });
           return {
             ...update,
@@ -288,7 +287,7 @@ class ToolRecoveryManager {
 
     console.log('[ToolRecoveryManager] recovery exhausted', {
       toolName,
-      classification,
+      category: classification.type,
       retryCount,
       shouldReplan: classification.shouldReplan
     });

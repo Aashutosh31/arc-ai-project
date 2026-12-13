@@ -21,8 +21,8 @@ class StreamingRuntime {
   // so callers keep the "everything settled" guarantee without delaying emits.
   trackCallback(state, fn, ...args) {
     if (typeof fn !== 'function') return;
-    state.pending = state.pending.then(() => fn(...args)).catch((error) => {
-      console.warn('[StreamingRuntime] background callback failed:', error?.message || error);
+    state.pending = state.pending.then(() => fn(...args)).catch(() => {
+      console.warn('[StreamingRuntime] background callback failed');
     });
   }
 
@@ -39,7 +39,7 @@ class StreamingRuntime {
 
     const safeText = String(text || '').trim();
     if (!safeText) {
-      socket.emit('ai:tts:response:chunk', { chunk: '', displayText: '', isFinal: true });
+      if (hooks.shouldEmit?.() !== false) socket.emit('ai:tts:response:chunk', { chunk: '', displayText: '', isFinal: true });
       this.fireHook(hooks, 'onLastChunk');
       return '';
     }
@@ -58,6 +58,7 @@ class StreamingRuntime {
         const chunk = `${word} `;
         emittedText += chunk;
         // Socket delivery happens FIRST and never awaits persistence.
+        if (hooks.shouldEmit?.() === false) break;
         socket.emit('ai:tts:response:chunk', { chunk, displayText: chunk, isFinal: false });
         if (!firstChunkSent) {
           firstChunkSent = true;
@@ -71,7 +72,7 @@ class StreamingRuntime {
         }
       }
     } finally {
-      socket.emit('ai:tts:response:chunk', { chunk: '', displayText: '', isFinal: true });
+      if (hooks.shouldEmit?.() !== false) socket.emit('ai:tts:response:chunk', { chunk: '', displayText: '', isFinal: true });
       this.fireHook(hooks, 'onLastChunk');
       await state.pending;
     }
@@ -84,7 +85,7 @@ class StreamingRuntime {
 
     if (!stream) {
       if (socket) {
-        socket.emit('ai:tts:response:chunk', { chunk: '', displayText: '', isFinal: true });
+        if (hooks.shouldEmit?.() !== false) socket.emit('ai:tts:response:chunk', { chunk: '', displayText: '', isFinal: true });
       }
       this.fireHook(hooks, 'onLastChunk');
       return accumulatedText;
@@ -107,7 +108,7 @@ class StreamingRuntime {
 
         accumulatedText += text;
 
-        if (socket) {
+        if (socket && hooks.shouldEmit?.() !== false) {
           socket.emit('ai:tts:response:chunk', { chunk: text, displayText: text, isFinal: false });
           if (!firstChunkSent) {
             firstChunkSent = true;
@@ -119,7 +120,7 @@ class StreamingRuntime {
       }
     } finally {
       if (socket) {
-        socket.emit('ai:tts:response:chunk', { chunk: '', displayText: '', isFinal: true });
+        if (hooks.shouldEmit?.() !== false) socket.emit('ai:tts:response:chunk', { chunk: '', displayText: '', isFinal: true });
       }
       this.fireHook(hooks, 'onLastChunk');
       await state.pending;

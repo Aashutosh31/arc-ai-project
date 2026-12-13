@@ -60,6 +60,9 @@ const MessageSchema = new mongoose.Schema({
   },
   metadata: {
     turnStatus: { type: String, enum: ['pending', 'completed', 'failed', 'cancelled'], default: undefined },
+    turnReplyId: { type: mongoose.Schema.Types.ObjectId, default: undefined },
+    turnLeaseUntil: { type: Date, default: undefined },
+    turnOutcome: { type: String, enum: ['completed', 'failed', 'cancelled'], default: undefined },
     tokens: {
       input: { type: Number, default: 0 },
       output: { type: Number, default: 0 }

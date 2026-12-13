@@ -7,6 +7,7 @@ const { findOwnedConversation,
   updateOwnedConversation,
 } = require('../lib/conversationAccess');
 const { emitMessageAppended } = require('../lib/messageFanout');
+const { recoverPendingTurns } = require('../lib/turnDelivery');
 const WorkspaceRuntimeManager = require('../services/WorkspaceRuntimeManager');
 
 const workspaceRuntime = new WorkspaceRuntimeManager({ logger: console });
@@ -119,6 +120,8 @@ exports.getConversation = async (req, res) => {
     const msgQuery = { conversationId };
     if (workspaceId) msgQuery.workspaceId = workspaceId;
 
+    await recoverPendingTurns(Message, msgQuery);
+
     const messages = await Message.find(msgQuery)
       .sort({ createdAt: 1 })
       .lean();
@@ -169,13 +172,13 @@ exports.getMessages = async (req, res) => {
       if (!isValidObjectId(beforeRaw)) {
         return res.status(400).json({ error: 'Invalid cursor.', code: 'INVALID_CURSOR' });
       }
-
       // Cursor is scoped to this conversation: a cursor from another
       // conversation (or a deleted message) must not leak/return data.
       const cursorDoc = await Message.findOne({ ...msgQuery, _id: beforeRaw }).lean();
       if (!cursorDoc) {
         return res.status(404).json({ error: 'Cursor message not found.', code: 'CURSOR_NOT_FOUND' });
       }
+      await recoverPendingTurns(Message, msgQuery);
 
       // Cursor page: default 40, clamp 1-100. Independent of the legacy
       // limit clamp above so existing callers are unaffected.
@@ -214,6 +217,7 @@ exports.getMessages = async (req, res) => {
       });
     }
 
+    await recoverPendingTurns(Message, msgQuery);
     const messages = await Message.find(msgQuery)
       .sort({ createdAt: 1 })
       .skip(skipNum)

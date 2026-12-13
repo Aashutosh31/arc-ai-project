@@ -1,4 +1,5 @@
 const TurnDelivery = require('../lib/turnDelivery');
+const { UK_AI_SOURCE } = require('../tools/getTopNews');
 const AIMemory = require("../models/AIMemory");
 const User = require("../models/User");
 const Conversation = require("../models/Conversation");
@@ -27,7 +28,7 @@ const WorkspaceContextManager = require("./WorkspaceContextManager");
 const { loadMemoryCandidates, loadFactCandidates } = require("./memoryRetrievalService");
 const { shouldPersistDurableMemory, isExplicitNoSave } = require("../lib/memoryPolicy");
 const { detectPublicReleaseIntent } = require("../lib/publicReleaseIntent");
-const { detectPublicGithubProfileIntent, isExistingProfileBioQuestion, requestsExistingProfileResult, profileReply } = require("../lib/publicGithubProfileIntent");
+const { detectPublicGithubProfileIntent, isExistingProfileBioQuestion, requestsExistingProfileResult, profileReply, plainMarkdown, requestsWikipedia } = require("../lib/publicGithubProfileIntent");
 const { correctPublicGithubToolArgs } = require("../lib/publicGithubToolArgs");
 const { detectLocalTimeIntent } = require("../lib/localTimeIntent");
 const { classifyToolResult } = require("../lib/toolOutcome");
@@ -791,6 +792,26 @@ const buildToolFailureText = (toolResults = []) => {
   }
 
   return "ARC couldn't complete the requested lookup. No result was returned.";
+};
+
+const formatSelectedNews = (payload) => {
+  if (payload.success !== true) return 'No relevant recent news from selected sources was available.';
+  const age = payload.status === 'cached' ? ` (cached ${payload.cacheAgeMinutes} min ago)` : '';
+  const secondary = payload.secondary === 'GDELT' ? '\n\nFound via the GDELT index.' : '';
+  const items = payload.articles.map(article =>
+    `- ${article.publishedAt.slice(0, 10)} · ${plainMarkdown(article.source)} · [${plainMarkdown(article.title)}](<${article.url}>)`);
+  if (payload.articles.some(article => article.source === UK_AI_SOURCE)) {
+    items.push('Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).');
+  }
+  return [`News from selected sources${age}${secondary}`, ...items].join('\n\n');
+};
+
+const weatherFailureText = {
+  location_required: 'Which city should I check the weather for?',
+  no_results: 'Open-Meteo returned no matching city or current weather data.',
+  rate_limited: 'Open-Meteo is rate limited. Please wait before trying again.',
+  timeout: 'The Open-Meteo lookup timed out. Please try again later.',
+  provider_error: 'Open-Meteo could not complete the lookup.',
 };
 
 const createTextStream = (text) => {
@@ -4673,7 +4694,7 @@ class AIService {
 
   async executeSchedulingPipeline(userId, rawText, socket, signal = null) {
     const userCommand = String(rawText || "").trim();
-    console.log(`[Planner] Incoming user command: ${userCommand}`);
+
 
     const startDate = parseStartDate(userCommand);
     const start = parseTimeOnDate(userCommand, startDate);
@@ -4866,17 +4887,23 @@ class AIService {
         if (socket && payload) socket.emit('conversation.message.appended', payload);
       },
     });
+    const settleTurn = () => turnDelivery.settle().catch(() => {
+      console.error('[Turn] outcome persistence failed');
+    });
 
+    let userReceipt = null;
     // Clarification/scheduling fast paths also need a durable terminal reply.
     const persistEarlyResponse = async (content) => {
       if (isGuestActorId(userId) || !conversationId) return;
-      const saved = await Message.create({ conversationId,
-        workspaceId: workspaceContext.workspaceId || null, role: 'ai',
-        content: String(content), metadata: { streaming: false, state: 'final' } });
+      await userReceipt;
+      controller.signal.throwIfAborted();
       turnDelivery.complete();
+      const saved = await turnDelivery.writeReply({ content: String(content), metadata: { streaming: false, state: 'final' } });
+      if (!saved) return;
+      await settleTurn();
       emitMessageAppended(String(userId), conversationId, saved, socket?.id || null);
       const payload = buildPayload(conversationId, saved);
-      if (socket && payload) socket.emit('ai:assistant:finalized', payload);
+      if (socket && payload && currentSocketTurn()) socket.emit('ai:assistant:finalized', payload);
     };
 
     // Handle conversation lifecycle
@@ -4950,14 +4977,10 @@ class AIService {
           content:
             text || (document ? `Attached document: ${document.name}` : ""),
           attachments: replayAttachments,
-          metadata: {
-            streaming: false,
-            turnStatus: 'pending',
-          },
+          metadata: TurnDelivery.pendingMetadata(),
         });
         turnDelivery.bind(userWrite);
-        void userWrite.then(async (userDoc) => {
-            await require("../controllers/conversationController").generateConversationTitle(userId, conversationId);
+        userReceipt = userWrite.then((userDoc) => {
             deliverTurnAck({
               accepted: true,
               conversationId: String(conversationId),
@@ -4973,9 +4996,10 @@ class AIService {
                 socket?.id || null,
               );
             }
+            void require("../controllers/conversationController").generateConversationTitle(userId, conversationId);
           })
-          .catch((err) => {
-            console.error("[AIService] Error saving user message:", err);
+          .catch(() => {
+            console.error("[Turn] user message persistence failed");
             deliverTurnAck({ accepted: false, error: "Turn not persisted" });
           });
       } catch (err) {
@@ -5008,6 +5032,7 @@ class AIService {
       persistenceDoneAt: null,
     };
     const deliveryHooks = {
+      shouldEmit: () => currentSocketTurn(),
       onFirstChunk: () => {
         if (deliveryTiming.firstChunkAt == null) {
           deliveryTiming.firstChunkAt = Date.now();
@@ -5037,6 +5062,47 @@ class AIService {
     let assistantDraftMessageId = null;
     let assistantDraftContent = "";
     let finalOutputText = "";
+    let toolCalls = [];
+    let turnToolResults = [];
+    let turnStepStatuses = [];
+    const currentSocketTurn = () => {
+      const active = this.activeRequests.get(key);
+      return active?.controller === controller || (!active && controller.signal.reason === 'user_interrupted');
+    };
+    const collectToolEvidence = () => toolCalls.slice(0, 6).flatMap(call => {
+      const toolName = call?.function?.name;
+      if (!toolName) return [];
+      const result = turnToolResults.find(item => item.toolCallId === call.id);
+      const step = turnStepStatuses.find(item => item.toolCallId === call.id || (!item.toolCallId && item.tool === toolName));
+      if (!result && !step) return [];
+      const payload = parseToolResultPayload(result);
+      const outcome = classifyToolResult(toolName, result?.content);
+      let evidence = toolName === 'webSearch' ? TurnDelivery.searchEvidence(payload) : null;
+      if (toolName === 'getTopNews' && payload?.source === 'News from selected sources') {
+        evidence = { success: payload.success, status: payload.status, source: payload.source,
+          articles: payload.articles?.slice(0, 5), cacheAgeMinutes: payload.cacheAgeMinutes };
+      }
+      if (toolName === 'getWeather' && weatherFailureText[payload?.status]) {
+        evidence = { success: false, status: payload.status, source: 'Open-Meteo',
+          summary: weatherFailureText[payload.status] };
+      }
+      evidence ||= outcome.summary || outcome.status === 'success' ? {
+        success: outcome.success ?? undefined, status: outcome.status || undefined,
+        summary: outcome.summary || undefined, source: outcome.source, url: outcome.url,
+      } : { summarized: true };
+      const stepStatus = String(step?.status || '').toUpperCase();
+      const status = outcome.success === false || evidence.success === false ||
+        ['FAILED', 'BLOCKED', 'CANCELLED'].includes(stepStatus) ? 'failed' :
+        !result && stepStatus !== 'COMPLETED' ? 'pending' : 'success';
+      let input;
+      if (!['getWeather', 'getTopNews', 'webSearch'].includes(toolName)) {
+        try {
+          const args = typeof call.function.arguments === 'string' ? JSON.parse(call.function.arguments) : call.function.arguments;
+          input = { summary: Object.values(args || {}).filter(value => value != null).join(' | ').slice(0, 200) };
+        } catch { /* malformed arguments are not evidence */ }
+      }
+      return [{ toolName, ...(input ? { input } : {}), output: evidence, status }];
+    });
     // True when the INITIAL provider round streamed (voice-first
     // delivery): text reached the socket and TTS while generation was
     // still running. Drives the else-branch skip below (text already
@@ -5052,9 +5118,6 @@ class AIService {
     // voices. Announce exactly once per response; the first announcement wins.
     const ttsModeAnnouncer = createTtsModeAnnouncer({ socket });
     try {
-      console.log(
-        `[Planner] Incoming user command: ${String(text || "").trim()}`,
-      );
       const now = new Date();
       const currentDateString = now.toLocaleString("en-US", {
         weekday: "long",
@@ -5095,10 +5158,7 @@ class AIService {
         });
 
         if (!assistantDraftMessageId) {
-          const draftMessage = await Message.create({
-            conversationId,
-            workspaceId: workspaceContext.workspaceId || null,
-            role: "ai",
+          const draftMessage = await turnDelivery.writeReply({
             content: normalizedContent,
             provider: assistantResponseMeta.provider,
             model: assistantResponseMeta.model,
@@ -5109,7 +5169,8 @@ class AIService {
               partial: true,
               state,
             },
-          });
+          }, { draft: true });
+          if (!draftMessage) return;
           assistantDraftMessageId = draftMessage._id;
 
           // Sync Phase A: other devices see the streaming bubble starting
@@ -5139,7 +5200,7 @@ class AIService {
           return;
         }
 
-        await Message.findByIdAndUpdate(assistantDraftMessageId, {
+        await turnDelivery.writeReply({
           content: normalizedContent,
           provider: assistantResponseMeta.provider,
           model: assistantResponseMeta.model,
@@ -5150,7 +5211,7 @@ class AIService {
             partial: true,
             state,
           },
-        });
+        }, { draft: true });
 
         console.log("[AIService] assistant draft updated", {
           conversationId: String(conversationId),
@@ -5228,11 +5289,13 @@ class AIService {
       //   - a pure clock/date question → getTime
       // Ordinary factual prompts and ambiguous "what's the version" questions
       // match neither.
-      const releaseIntent = detectPublicReleaseIntent(baseMessageContent);
+      const releaseIntent = !requestsWikipedia(baseMessageContent) && detectPublicReleaseIntent(baseMessageContent);
       const githubProfileIntent = !releaseIntent && detectPublicGithubProfileIntent(baseMessageContent);
       const localTimeIntent = !releaseIntent && !githubProfileIntent && detectLocalTimeIntent(baseMessageContent);
       const reuseProfileResult = requestsExistingProfileResult(baseMessageContent);
-      if (!releaseIntent && (!githubProfileIntent?.owner || reuseProfileResult) && isExistingProfileBioQuestion(baseMessageContent)) {
+      const bioQuestion = isExistingProfileBioQuestion(baseMessageContent);
+      if (!releaseIntent && !requestsWikipedia(baseMessageContent) &&
+          (reuseProfileResult || (!githubProfileIntent?.owner && bioQuestion))) {
         let evidence;
         if (isGuest && socket) {
           const previous = this.guestProfileResults.get(socket);
@@ -5248,8 +5311,8 @@ class AIService {
         if (githubProfileIntent?.owner && evidence?.owner?.toLowerCase() !== githubProfileIntent.owner.toLowerCase()) {
           evidence = undefined;
         }
-        if (evidence || reuseProfileResult) {
-          const answer = profileReply(evidence, { bioOnly: true });
+        if (evidence || (reuseProfileResult && (githubProfileIntent || bioQuestion || /\bgithub\b/i.test(baseMessageContent)))) {
+          const answer = profileReply(evidence, { bioOnly: bioQuestion });
           if (!controller.signal.aborted) {
             if (socket) await this.streamingRuntime.emitText(socket, answer, controller.signal);
             if (!controller.signal.aborted && !socket?.isInterrupted) await persistEarlyResponse(answer);
@@ -5288,7 +5351,6 @@ class AIService {
       if (skipMcpGate) {
         console.log("[AIService] decisionGate.skipMcp", {
           provider: decisionGate?.provider || null,
-          command: String(baseMessageContent || "").slice(0, 120),
         });
       }
 
@@ -6410,14 +6472,7 @@ class AIService {
           toolGroups: toolPick.groups,
           outputIntent,
         });
-        if (socket) socket.emit("bot_error", CONTEXT_BUDGET_USER_MESSAGE);
-        if (socket)
-          socket.emit("ai:tts:response:chunk", {
-            chunk: "",
-            displayText: "",
-            isFinal: true,
-          });
-        return "Error";
+        throw Object.assign(new Error(CONTEXT_BUDGET_USER_MESSAGE), { statusCode: 413 });
       }
 
       const messages = budgeted.messages;
@@ -6514,8 +6569,7 @@ class AIService {
             /* ids are advisory */
           }
           console.log("[AIService] mcpTurn", {
-            command: String(baseMessageContent || "").slice(0, 120),
-            workspace: workspaceContext.workspaceId
+              workspace: workspaceContext.workspaceId
               ? String(workspaceContext.workspaceId)
               : null,
             mcpServers: serverIds.slice(0, 8),
@@ -6723,7 +6777,7 @@ class AIService {
       // Preflight adopted: authoritative calls already executed — skip
       // the free provider round AND its guards entirely, falling
       // through to normal execution/synthesis below. No model veto.
-      let toolCalls = [];
+
       if (
         preflightExecutedById.size > 0 &&
         preflightResult &&
@@ -7352,11 +7406,11 @@ class AIService {
         })),
       };
 
-      let turnToolResults = [];
+
       // Planner step statuses for the persisted per-message tool-call cards.
       // `turnToolResults` only carries results (no status), so keep the
       // execution steps separately to distinguish failed/blocked calls.
-      let turnStepStatuses = [];
+
       const makeContinuationGeneration = async ({
         assistantMessage,
         toolResults,
@@ -7468,39 +7522,28 @@ class AIService {
             );
           } catch {}
 
-          let generation;
-          try {
-            generation = await this.llmRouter.generate({
-              messages: [
-                {
-                  role: "user",
-                  content: `${baseMessageContent}\n\nTool results:\n${flatContext}\n\nAnswer the user's request directly using these results. If a result reports failure, state the failure truthfully and do not invent results.`,
-                },
-              ],
-              systemPrompt: flatPrompt,
-              tools: [],
-              stream: true,
-              maxTokens,
-              temperature: imageBase64 ? 0.2 : 0.3,
-              userContext: {
-                userId,
-                isGuest,
-                calendarIntent,
-                requestKey: key,
-                taskMode: imageBase64 ? "multimodal" : "text",
+          const generation = await this.llmRouter.generate({
+            messages: [
+              {
+                role: "user",
+                content: `${baseMessageContent}\n\nTool results:\n${flatContext}\n\nAnswer the user's request directly using these results. If a result reports failure, state the failure truthfully and do not invent results.`,
               },
-              attachments: [],
-              signal: controller.signal,
-            });
-          } catch (error) {
-            console.warn("[AIService] text-only continuation synthesis failed:", error?.message || error);
-            return {
-              stream: createTextStream(buildToolFailureText(toolResults)),
-              provider: response?.provider || null,
-              model: response?.model || null,
-              textOnly: true,
-            };
-          }
+            ],
+            systemPrompt: flatPrompt,
+            tools: [],
+            stream: true,
+            maxTokens,
+            temperature: imageBase64 ? 0.2 : 0.3,
+            userContext: {
+              userId,
+              isGuest,
+              calendarIntent,
+              requestKey: key,
+              taskMode: imageBase64 ? "multimodal" : "text",
+            },
+            attachments: [],
+            signal: controller.signal,
+          });
 
           if (!generation?.stream) {
             return {
@@ -7715,11 +7758,15 @@ class AIService {
                   ),
                 },
               );
-            } catch (execErr) {
+            } catch {
               result = {
                 success: false,
-                error: execErr?.message || "Tool execution failed.",
+                error: "Tool execution failed.",
               };
+            }
+            if (!toolCalls.some(call => call.id === tc.id)) {
+              toolCalls.push(tc);
+              turnToolResults.push({ toolCallId: tc.id, name: fname, content: result });
             }
           }
           if (result?.clientAction && socket)
@@ -7754,11 +7801,8 @@ class AIService {
               .filter(Boolean),
           },
         );
-        const allToolResults = [
-          ...(Array.isArray(turnToolResults) ? turnToolResults : []),
-          ...toolResults,
-        ];
-        const flatContext = allToolResults
+        const allToolResults = new Map([...turnToolResults, ...toolResults].map(result => [result.toolCallId, result]));
+        const flatContext = [...allToolResults.values()]
           .map((r) => {
             let body = "";
             try {
@@ -8135,7 +8179,8 @@ class AIService {
                   contentLength: String(finalOutputText || "").length,
                 },
               );
-              await Message.findByIdAndUpdate(assistantDraftMessageId, {
+              turnDelivery.stop();
+              await turnDelivery.writeReply({
                 content: finalOutputText,
                 provider: assistantResponseMeta.provider,
                 model: assistantResponseMeta.model,
@@ -8161,7 +8206,7 @@ class AIService {
             }
 
             if (assistantDraftMessageId && assistantDraftContent) {
-              await Message.findByIdAndUpdate(assistantDraftMessageId, {
+              await turnDelivery.writeReply({
                 content: assistantDraftContent,
                 provider: assistantResponseMeta.provider,
                 model: assistantResponseMeta.model,
@@ -8175,7 +8220,7 @@ class AIService {
                   partial: true,
                   state: "streaming",
                 },
-              });
+              }, { draft: true });
             }
 
             const finalGeneration = await makeContinuationGeneration({
@@ -8373,6 +8418,7 @@ class AIService {
               content: JSON.stringify(finalToolResult),
               toolCallId: toolCall.id,
             });
+            turnToolResults.push({ toolCallId: toolCall.id, name: functionName, content: finalToolResult });
 
             if (
               functionName === "scheduleMeeting" &&
@@ -8450,8 +8496,17 @@ class AIService {
           if (resolvedProfile && isGuest && socket && !controller.signal.aborted) {
             this.guestProfileResults.set(socket, { actorId: userId, evidence: resolvedProfile });
           }
-          const finalGeneration = resolvedProfile
-            ? { stream: (async function* () { yield { text: profileReply(resolvedProfile) }; })() }
+          const onlyResult = providerToolResults.length === 1 ? providerToolResults[0] : null;
+          const payload = parseToolResultPayload(onlyResult);
+          let directReply = resolvedProfile ? profileReply(resolvedProfile) : null;
+          if (onlyResult?.name === 'getTopNews' && payload?.source === 'News from selected sources') {
+            directReply = formatSelectedNews(payload);
+          }
+          if (onlyResult?.name === 'getWeather' && payload?.success === false) {
+            directReply = weatherFailureText[payload.status] || 'Open-Meteo could not complete the lookup.';
+          }
+          const finalGeneration = directReply
+            ? { stream: createTextStream(directReply) }
             : await makeContinuationGeneration({
               assistantMessage: assistantToolMessage,
               toolResults: providerToolResults,
@@ -8517,6 +8572,8 @@ class AIService {
         }
       }
 
+      controller.signal.throwIfAborted();
+
       // Flush any buffered server-TTS audio only AFTER text delivery has
       // completed, so speech synthesis can never delay visible text.
       // Voice failures never break text chat: flush errors are logged,
@@ -8568,7 +8625,7 @@ class AIService {
             summary: String(memoryQuery).slice(0, 180),
             conversationId: conversationId || null,
           });
-          await newMemory.save();
+          await newMemory.save().catch(() => console.warn('[Turn] optional memory write failed'));
         }
 
         if (conversationId) {
@@ -8587,116 +8644,20 @@ class AIService {
 
             const storedOutput = sanitizeForStorage(finalOutputText || "");
 
-            // Compact tool-activity records for next-turn working
-            // state derivation + audit trail. Bounded refs only
-            // (name + compact input summary + success flag) —
-            // never full outputs verbatim.
-            let storedToolCalls = [];
-            const toolStatusFor = (tc) => {
-              const step =
-                turnStepStatuses.find(
-                  (s) => s.toolCallId && s.toolCallId === tc?.id,
-                ) ||
-                turnStepStatuses.find(
-                  (s) => s.tool && s.tool === tc?.function?.name,
-                );
-              const raw = String(step?.status || "").toUpperCase();
-              if (raw === "FAILED" || raw === "BLOCKED" || raw === "CANCELLED") {
-                return "failed";
-              }
-              if (raw === "RUNNING" || raw === "PENDING" || raw === "PLANNED") {
-                return "pending";
-              }
-              return "success";
-            };
-            try {
-              storedToolCalls = (toolCalls || [])
-                .slice(0, 6)
-                .map((tc) => {
-                  let argSummary = "";
-                  try {
-                    const rawArgs =
-                      typeof tc?.function?.arguments === "string"
-                        ? JSON.parse(tc.function.arguments)
-                        : tc?.function?.arguments || {};
-                    const vals = Object.values(rawArgs)
-                      .map((v) =>
-                        String(v ?? "")
-                          .replace(/\s+/g, " ")
-                          .trim(),
-                      )
-                      .filter(Boolean);
-                    argSummary = vals.join(" | ").slice(0, 200);
-                  } catch {
-                    argSummary = "";
-                  }
-                  const toolResult = turnToolResults.find(result => result.toolCallId === tc?.id);
-                  const outcome = classifyToolResult(tc?.function?.name, toolResult?.content);
-                  const searchEvidence = tc?.function?.name === 'webSearch'
-                    ? TurnDelivery.searchEvidence(toolResult?.content) : null;
-                  const evidence = searchEvidence || (outcome.summary || outcome.status === 'success'
-                    ? {
-                        success: outcome.success === true ? true : outcome.success === false ? false : undefined,
-                        ...(outcome.status ? { status: outcome.status } : {}),
-                        ...(outcome.summary ? { summary: outcome.summary } : {}),
-                        ...(outcome.source ? { source: outcome.source } : {}),
-                        ...(outcome.url ? { url: outcome.url } : {}),
-                      }
-                    : null);
-                  const stepStatus = toolStatusFor(tc);
-                  const resultStatus = outcome.success === false
-                    ? (outcome.status === 'no_results' ? 'no_results' : 'failed')
-                    : null;
-                  return {
-                    toolName: String(tc?.function?.name || ""),
-                    input: { summary: argSummary },
-                    output: evidence || { summarized: true },
-                    status: resultStatus || (evidence?.success === false ? 'failed' : stepStatus),
-                  };
-                })
-                .filter((e) => e.toolName);
-            } catch {
-              storedToolCalls = [];
-            }
-
-            let savedMessage = null;
-            if (assistantDraftMessageId) {
-              await Message.findByIdAndUpdate(assistantDraftMessageId, {
-                content: storedOutput,
-                provider: assistantResponseMeta.provider,
-                model: assistantResponseMeta.model,
-                toolCalls: storedToolCalls,
-                metadata: {
-                  tokens: assistantResponseMeta.tokens || {
-                    input: 0,
-                    output: 0,
-                  },
-                  streaming: false,
-                  interrupted: false,
-                },
-              });
-              savedMessage = await Message.findById(assistantDraftMessageId);
-            } else {
-              savedMessage = await Message.create({
-                conversationId,
-                workspaceId: workspaceContext.workspaceId || null,
-                role: "ai",
-                content: storedOutput,
-                provider: assistantResponseMeta.provider,
-                model: assistantResponseMeta.model,
-                toolCalls: storedToolCalls,
-                metadata: {
-                  tokens: assistantResponseMeta.tokens || {
-                    input: 0,
-                    output: 0,
-                  },
-                  streaming: false,
-                  interrupted: false,
-                },
-              });
-            }
+            const storedToolCalls = collectToolEvidence();
+            await userReceipt;
+            controller.signal.throwIfAborted();
 
             turnDelivery.complete(storedToolCalls);
+            const savedMessage = await turnDelivery.writeReply({
+              content: storedOutput,
+              provider: assistantResponseMeta.provider,
+              model: assistantResponseMeta.model,
+              toolCalls: storedToolCalls,
+              metadata: { tokens: assistantResponseMeta.tokens, streaming: false, interrupted: false, state: 'final' },
+            });
+            if (!savedMessage) return finalOutputText;
+            await settleTurn();
 
             // Sync Phase A: the durable final assistant message replaces any
             // streaming draft on other devices (clients key on `_id`).
@@ -8713,7 +8674,7 @@ class AIService {
             // record directly: the client folds it into its local assistant
             // bubble, stamping the server id and rendering tool-call cards.
             const finalizedPayload = buildPayload(conversationId, savedMessage);
-            if (socket && finalizedPayload) {
+            if (socket && finalizedPayload && currentSocketTurn()) {
               try {
                 socket.emit("ai:assistant:finalized", finalizedPayload);
               } catch (finalizeErr) {
@@ -8781,10 +8742,8 @@ class AIService {
             });
 
           } catch (err) {
-            console.error(
-              "[AIService] Error saving conversation message:",
-              err,
-            );
+            console.error('[Turn] assistant message persistence failed');
+            throw err;
           }
         }
       }
@@ -8797,12 +8756,7 @@ class AIService {
       // below and the router logs see one reliable `statusCode`.
       // Never touches secrets.
       normalizeProviderError(error, assistantResponseMeta.provider || null);
-      const errorText = String(error?.message || error || "").toLowerCase();
-      const isAbortError =
-        error?.name === "AbortError" ||
-        errorText.includes("aborted") ||
-        errorText.includes("user_interrupted") ||
-        errorText.includes("interrupted");
+      const isAbortError = controller.signal.aborted;
       if (isAbortError) {
         turnDelivery.stop();
         console.log(`[AIService] Request aborted for user ${userId}.`);
@@ -8821,7 +8775,7 @@ class AIService {
               messageId: String(assistantDraftMessageId),
               contentLength: String(partialContent || "").length,
             });
-            await Message.findByIdAndUpdate(assistantDraftMessageId, {
+            await turnDelivery.writeReply({
               content: partialContent,
               provider: assistantResponseMeta.provider,
               model: assistantResponseMeta.model,
@@ -8841,7 +8795,7 @@ class AIService {
           }
         }
 
-        if (socket) {
+        if (socket && currentSocketTurn()) {
           socket.emit("ai:agent:status", {
             status: "cancelled",
             detail: "Execution cancelled by user.",
@@ -8855,10 +8809,8 @@ class AIService {
         return "Cancelled";
       }
 
-      console.error("[AIService] Error processing query:", error);
-      // Structured, secret-free diagnostic: provider, model, HTTP status,
-      // provider code, request-shape metadata. Message truncated; never
-      // includes keys, tokens, or message content.
+
+      // Log the classified failure without the upstream payload.
       console.error(
         "[AIService] provider failure summary",
         describeProviderFailure(error, {
@@ -8886,18 +8838,20 @@ class AIService {
       // the request itself is oversized, so retrying changes nothing.
       // Checked before the rate-limit branch via the shared classifier.
       const budgetFailure = classifyProviderFailure(error);
-      if (budgetFailure.isContextBudget) {
+      if (error?.name === 'TimeoutError' || error?.code === 'ETIMEDOUT') {
+        userFriendlyError = 'The response timed out. Please try again.';
+      } else if (budgetFailure.isContextBudget) {
         userFriendlyError = CONTEXT_BUDGET_USER_MESSAGE;
       } else if (
-        error.statusCode === 429 ||
-        (error.message &&
+        error?.statusCode === 429 ||
+        (error?.message &&
           (error.message.includes("capacity exceeded") ||
             error.message.includes("Rate limit exceeded")))
       ) {
         userFriendlyError = imageBase64
           ? "Your current multimodal provider is rate-limited right now. Please wait 1-2 minutes and retry the image request."
           : "The current AI provider is rate-limited. Please wait a minute and try again.";
-      } else if (error.statusCode === 400) {
+      } else if (error?.statusCode === 400) {
         // 400s are not always file problems (e.g. provider rejected a
         // plain-text request). Only blame the file format when the
         // request actually carried an attachment.
@@ -8907,38 +8861,43 @@ class AIService {
           : "The AI provider could not process that request. Please try again.";
       }
 
-      // A live error must also survive reload; evidence remains in toolCalls.
+      try { ttsBuffer?.stop(); } catch { /* text delivery still settles */ }
+      try { voiceStreamer?.stop('generation_failed'); } catch { /* text delivery still settles */ }
+
+      // If verified profile evidence survived a failed multi-tool synthesis,
+      // make it available even when the model cannot prepare the answer.
+      const verifiedProfile = turnToolResults.map(result => result.name === 'webSearch'
+        ? TurnDelivery.searchEvidence(result.content) : null)
+        .find(evidence => evidence?.resource === 'profile' && evidence.status === 'completed' && evidence.profile?.login);
+      if (verifiedProfile) userFriendlyError = profileReply(verifiedProfile);
+
+      // A durable failure is also the only visible failure for this turn.
+      // Emitting bot_error as well would append a duplicate on the origin.
+      let durableFailure = false;
       if (!isGuestActorId(userId) && conversationId) {
         try {
-          const failure = { content: userFriendlyError, metadata: {
+          await userReceipt;
+          const failure = { content: userFriendlyError, toolCalls: collectToolEvidence(), metadata: {
             streaming: false, partial: false, state: 'failed',
           } };
-          const savedFailure = assistantDraftMessageId
-            ? await Message.findByIdAndUpdate(assistantDraftMessageId, { $set: failure }, { new: true })
-            : await Message.create({ conversationId, workspaceId: workspaceContext.workspaceId || null,
-                role: 'ai', ...failure });
-          emitMessageAppended(String(userId), conversationId, savedFailure, socket?.id || null);
-          const payload = buildPayload(conversationId, savedFailure);
-          if (socket && payload) socket.emit('ai:assistant:finalized', payload);
-        } catch (persistError) {
-          console.error('[Turn] failure response persistence failed:', persistError?.message);
+          const savedFailure = await turnDelivery.writeReply(failure);
+          durableFailure = Boolean(savedFailure?._id);
+          if (durableFailure) {
+            await settleTurn();
+            emitMessageAppended(String(userId), conversationId, savedFailure, socket?.id || null);
+            const payload = buildPayload(conversationId, savedFailure);
+            if (socket && payload && currentSocketTurn()) socket.emit('ai:assistant:finalized', payload);
+          }
+        } catch {
+          console.error('[Turn] failure response persistence failed');
         }
       }
-
-      // Emit BOTH terminal signals (mirrors the credit-failure path):
-      // the UI terminates generation on either one, so a dropped event
-      // can never wedge it in "generating" forever.
-      if (socket) socket.emit("bot_error", userFriendlyError);
-      if (socket)
-        socket.emit("ai:tts:response:chunk", {
-          chunk: "",
-          displayText: "",
-          isFinal: true,
-        });
+      if (socket && currentSocketTurn()) {
+        if (!durableFailure) socket.emit("bot_error", userFriendlyError);
+      }
       return "Error";
     } finally {
-      try { await turnDelivery.settle(); }
-      catch (persistError) { console.error('[Turn] outcome persistence failed:', persistError?.message); }
+      await settleTurn();
       this.endRequest(key, controller);
     }
   }

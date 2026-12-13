@@ -1,3 +1,4 @@
+const { readJson } = require('./boundedProviderResponse');
 // Shared read-only provider. No credentials, redirects, arbitrary hosts, or job approval here.
 const fail = (code, status = null) => Object.assign(new Error(`GitHub lookup: ${code}`), { code, status });
 const validateRepository = ({ owner, repo } = {}) => {
@@ -22,7 +23,7 @@ async function lookupProfile(selection, { fetcher = fetch, signal } = {}) {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ARC-AI-public-profile' }
   });
   check(response);
-  const profile = await response.json();
+  const profile = await readJson(response);
   if (profile.type !== 'User' || profile.login?.toLowerCase() !== owner.toLowerCase() || profile.site_admin === true)
     throw fail('invalid_profile');
   return {
@@ -44,12 +45,12 @@ async function lookup(selection, { fetcher = fetch, signal } = {}) {
   const options = { method: 'GET', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ARC-AI-public-release' } };
   const repository = await fetcher(base, options); check(repository);
-  const info = await repository.json();
+  const info = await readJson(repository);
   if (info.private !== false || (info.visibility && info.visibility !== 'public')) throw fail('public_repository_required');
   const response = await fetcher(`${base}/releases/latest`, options);
   if (response.status === 404) return { id: 'none', tag: 'No published release' };
   check(response);
-  const release = await response.json();
+  const release = await readJson(response);
   if (!Number.isSafeInteger(release.id) || release.id <= 0 || typeof release.tag_name !== 'string' ||
       !release.tag_name || release.tag_name.length > 200 || release.draft || release.prerelease) throw fail('provider_error');
   return { id: String(release.id), tag: release.tag_name,

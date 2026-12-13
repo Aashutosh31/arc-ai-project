@@ -1,3 +1,4 @@
+const { waitForSignal, boundedStream } = require('../waitForSignal');
 const providerRegistry = require('./providers');
 const StreamingRuntime = require('./StreamingRuntime');
 const guestProviderContext = require('../guestProviderContext');
@@ -85,7 +86,7 @@ class LLMRouter {
     stats.failureCount += 1;
     if (failure.isRateLimit) stats.rateLimitCount += 1;
     stats.lastErrorAt = new Date().toISOString();
-    stats.lastErrorMessage = failure.message;
+    stats.lastErrorMessage = 'Provider request failed';
     stats.lastRoute = route;
   }
 
@@ -227,6 +228,9 @@ class LLMRouter {
       }
     }
 
+    const deadline = AbortSignal.timeout(30_000);
+    request = { ...request, signal: request.signal ? AbortSignal.any([request.signal, deadline]) : deadline };
+
     if (request.stream) {
       const stream = this.createFallbackStream(providerOrder, request, telemetryRoute);
       return {
@@ -244,7 +248,7 @@ class LLMRouter {
       const startedAt = Date.now();
 
       try {
-        const result = await provider.generate(request);
+        const result = await waitForSignal(() => provider.generate(request), request.signal);
         this.recordSuccess(provider.id, result.latencyMs || Date.now() - startedAt, telemetryRoute);
 
         const fallbackUsed = index > 0;
@@ -266,6 +270,7 @@ class LLMRouter {
           provider: provider.id
         };
       } catch (error) {
+        request.signal.throwIfAborted();
         normalizeProviderError(error, provider.id);
         // Stamp request-scoped diagnostics so downstream handlers (AIService
         // catch) report a complete summary even though they lack the request.
@@ -299,7 +304,7 @@ class LLMRouter {
         }
 
         const nextProvider = providerOrder[index + 1];
-        this.logFallback(provider.id, nextProvider.id, failure.message.slice(0, 160) || 'provider failure');
+        this.logFallback(provider.id, nextProvider.id, 'provider unavailable');
       }
     }
 
@@ -315,12 +320,12 @@ class LLMRouter {
         const startedAt = Date.now();
 
         try {
-          const result = await provider.generate({ ...request, stream: true });
+          const result = await waitForSignal(() => provider.generate({ ...request, stream: true }), request.signal);
           const source = result?.stream || result;
           let emittedChunk = false;
 
           try {
-            for await (const chunk of source) {
+            for await (const chunk of boundedStream(source, request.signal)) {
               emittedChunk = true;
               yield {
                 ...chunk,
@@ -329,6 +334,7 @@ class LLMRouter {
               };
             }
           } catch (streamError) {
+            request.signal?.throwIfAborted();
             normalizeProviderError(streamError, provider.id);
             self.recordFailure(provider.id, streamError, route);
             const streamFailure = classifyProviderFailure(streamError);
@@ -353,7 +359,7 @@ class LLMRouter {
               throw blockedFallbackError;
             }
 
-            self.logFallback(provider.id, providerOrder[index + 1].id, streamFailure.message.slice(0, 160) || 'stream failure');
+            self.logFallback(provider.id, providerOrder[index + 1].id, 'provider unavailable');
             continue;
           }
 
@@ -366,6 +372,7 @@ class LLMRouter {
           });
           return;
         } catch (error) {
+          request.signal?.throwIfAborted();
           normalizeProviderError(error, provider.id);
           self.recordFailure(provider.id, error, route);
           const genFailure = classifyProviderFailure(error);
@@ -382,7 +389,7 @@ class LLMRouter {
             throw error;
           }
 
-          self.logFallback(provider.id, providerOrder[index + 1].id, genFailure.message.slice(0, 160) || 'generation failure');
+          self.logFallback(provider.id, providerOrder[index + 1].id, 'provider unavailable');
         }
       }
     })();

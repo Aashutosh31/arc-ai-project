@@ -1,4 +1,34 @@
 const { SAFE_OWNER } = require('./publicGithubProfileIntent');
+const { Types } = require('mongoose');
+
+const LEASE_MS = 90_000;
+const terminalOutcomes = new Set(['completed', 'failed', 'cancelled']);
+const leaseDeadline = () => new Date(Date.now() + LEASE_MS);
+const pendingTurn = user => ({ _id: user._id, conversationId: user.conversationId,
+  workspaceId: user.workspaceId || null, role: 'user', 'metadata.turnStatus': 'pending' });
+
+const updateOutcome = (Message, user, outcome) => Message.findOneAndUpdate(pendingTurn(user),
+  { $set: { 'metadata.turnStatus': outcome }, $unset: { 'metadata.turnLeaseUntil': 1 } }, { returnDocument: 'after' });
+
+async function writeReply(Message, user, fields, outcome) {
+  const identity = { _id: user.metadata.turnReplyId, conversationId: user.conversationId,
+    workspaceId: user.workspaceId || null, role: 'ai' };
+  const metadata = { ...fields.metadata, ...(outcome ? { turnOutcome: outcome } : {}) };
+  const filter = { ...identity, 'metadata.turnOutcome': { $exists: false } };
+  const update = { $set: { ...fields, metadata } };
+  const options = { returnDocument: 'after', runValidators: true };
+  try {
+    return await Message.findOneAndUpdate(filter, update, { ...options, upsert: true });
+  } catch (error) {
+    // The primary key arbitrates between the live writer and a recovering reader.
+    if (error?.code !== 11000) throw error;
+    const unfinished = await Message.findOneAndUpdate(filter, update, options);
+    if (unfinished) return unfinished;
+    const winner = await Message.findOne(identity).lean();
+    if (!terminalOutcomes.has(winner?.metadata?.turnOutcome)) throw error;
+    return outcome ? winner : null;
+  }
+}
 
 // Durable outcome of an accepted prompt; tool evidence stays on assistant.toolCalls.
 class TurnDelivery {
@@ -8,8 +38,31 @@ class TurnDelivery {
     this.userWrite = null;
     this.status = 'failed'; // completion must be explicitly confirmed
     this.stopped = false;
+    this.settlement = null;
+    this.heartbeat = null;
   }
-  bind(write) { this.userWrite = write; }
+  static pendingMetadata() {
+    return { streaming: false, turnStatus: 'pending', turnReplyId: new Types.ObjectId(), turnLeaseUntil: leaseDeadline() };
+  }
+  bind(write) {
+    this.userWrite = write;
+    this.heartbeat = setInterval(async () => {
+      try {
+        const user = await write;
+        if (!this.settlement && user?.metadata?.turnReplyId) {
+          await this.Message.updateOne(pendingTurn(user), { $set: { 'metadata.turnLeaseUntil': leaseDeadline() } });
+        }
+      } catch { /* An interrupted heartbeat expires naturally. */ }
+    }, LEASE_MS / 3);
+    this.heartbeat.unref();
+  }
+  async writeReply(fields, { draft = false } = {}) {
+    const user = await this.userWrite;
+    if (!user?.metadata?.turnReplyId) return null;
+    const reply = await writeReply(this.Message, user, fields, draft ? null : this.status);
+    if (!draft && reply) this.status = reply.metadata.turnOutcome;
+    return reply;
+  }
   complete(toolCalls = []) {
     // An explicit Stop is terminal: a late provider round that finishes after
     // the abort must not rewrite the user's intentional outcome.
@@ -23,15 +76,44 @@ class TurnDelivery {
     this.stopped = true;
     this.status = 'cancelled';
   }
-  async settle() {
+  settle() {
+    clearInterval(this.heartbeat);
+    this.settlement ||= this.commitOutcome();
+    return this.settlement;
+  }
+  async commitOutcome() {
     const user = await this.userWrite;
     if (!user?._id) return;
-    const saved = await this.Message.findByIdAndUpdate(user._id,
-      { $set: { 'metadata.turnStatus': this.status } }, { new: true });
+    const saved = await updateOutcome(this.Message, user, this.status);
     if (saved) this.publish(saved);
   }
 }
 module.exports = TurnDelivery;
+
+// Called only after the history route verifies ownership and workspace scope.
+// Lookup uses the reserved reply identity rather than chronology, so concurrent
+// turns and cursor pages cannot associate an answer with the wrong prompt.
+module.exports.recoverPendingTurns = async (Message, scope, now = new Date()) => {
+  const users = await Message.find({ ...scope, role: 'user', 'metadata.turnStatus': 'pending',
+    'metadata.turnReplyId': { $exists: true } }).select('conversationId workspaceId metadata').lean();
+  if (!users.length) return;
+  const replies = await Message.find({ ...scope, _id: { $in: users.map(user => user.metadata.turnReplyId) },
+    role: 'ai', 'metadata.turnOutcome': { $exists: true } }).select('workspaceId metadata.turnOutcome').lean();
+  const known = new Map(replies.map(reply => [String(reply._id), reply]));
+
+  for (const user of users) {
+    const reply = known.get(String(user.metadata.turnReplyId));
+    if (reply && String(reply.workspaceId || '') === String(user.workspaceId || '')) {
+      await updateOutcome(Message, user, reply.metadata.turnOutcome);
+    } else if (user.metadata.turnLeaseUntil <= now) {
+      const stillExpired = await Message.findOne({ ...pendingTurn(user), 'metadata.turnLeaseUntil': { $lte: now } }).select('_id').lean();
+      if (!stillExpired) continue;
+      const recovered = await writeReply(Message, user, { content: 'This response was interrupted before it could be saved. Please try again.',
+        metadata: { streaming: false, state: 'failed' } }, 'failed');
+      await updateOutcome(Message, user, recovered.metadata.turnOutcome);
+    }
+  }
+};
 
 // Bounded web-search evidence is stored in toolCalls, never appended to model text.
 module.exports.searchEvidence = (raw) => {
