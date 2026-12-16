@@ -46,7 +46,8 @@
 <br/><br/>
 
 <a href="https://arc-ai-project.vercel.app/" target="_blank">
-  <img width="100%" alt="ARC-AI Demo" src="https://github.com/user-attachments/assets/a747fc10-4927-4b08-8d49-d584ecf1853c"/> 
+  <img width="100%" alt="ARC-AI Demo" src="https://github.com/user-attachments/assets/1909f748-1afe-421f-8fda-ad26440b2f2b"/> 
+
 
 
 </a>
